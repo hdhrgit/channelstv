@@ -2,7 +2,8 @@
 
 ## v0.7.2 (2026-11-29)
 
-- Faster deblocking in the decoder: smoother worst-case frames.
+- Faster deblocking in the decoder: smoother worst-case frames. The decoder change is in VideoJet:
+  https://github.com/hdhrgit/VideoJet/compare/a8f4290...3cac92e
 
 ## v0.7.1 (2026-11-27)
 
