@@ -35,6 +35,8 @@
 extern const char index_html[] asm("_binary_index_html_start");
 extern const char setup_html[] asm("_binary_setup_html_start");
 extern const char chips_html[] asm("_binary_chips_html_start");
+extern const uint8_t favicon_start[] asm("_binary_favicon_ico_start");
+extern const uint8_t favicon_end[] asm("_binary_favicon_ico_end");
 
 // key=... of a query string or form body, percent-decoded into out; false if it isn't there.
 static bool form_str(const char *q, const char *key, char *out, size_t len)
@@ -178,6 +180,14 @@ static esp_err_t chips(httpd_req_t *req)
     cJSON_AddNumberToObject(root, "screen_h", LCD_H);
     add_touch(root);
     return send_json(req, root);
+}
+
+// tools/favicon.py draws it
+static esp_err_t favicon(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "image/x-icon");
+    httpd_resp_set_hdr(req, "Cache-Control", "max-age=86400");
+    return httpd_resp_send(req, (const char *)favicon_start, favicon_end - favicon_start);
 }
 
 static esp_err_t chips_page(httpd_req_t *req)
@@ -874,9 +884,9 @@ void web_apply(void)
     // above the H.264 decoder (7): a board that can't keep up with a stream still answers
     cfg.task_priority = 8;
 #if CONFIG_CHANNELSTV_STAGE_TIMING
-    cfg.max_uri_handlers = 29;
+    cfg.max_uri_handlers = 30;
 #else
-    cfg.max_uri_handlers = 27;
+    cfg.max_uri_handlers = 28;
 #endif
     cfg.recv_wait_timeout = 15;
     cfg.max_resp_headers = 10; // id_headers' 5 and a handler's own
@@ -893,6 +903,7 @@ void web_apply(void)
     } uris[] = {
         {"/", HTTP_GET, {page, ANYONE}}, // the setup page while the hotspot is open
         {"/api/status", HTTP_GET, {status, ANYONE}},
+        {"/favicon.ico", HTTP_GET, {favicon, ANYONE}},
         {"/chips", HTTP_GET, {chips_page, ANYONE}},
         {"/api/chips", HTTP_GET, {chips, ANYONE}},
         {"/api/ota", HTTP_POST, {ota, OTA_SWITCH}},
