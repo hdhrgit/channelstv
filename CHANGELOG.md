@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.7.2 (2026-11-29)
+
+- Faster deblocking in the decoder: smoother worst-case frames.
+
 ## v0.7.1 (2026-11-27)
 
 - Fixed: the picture slowed to one frame every 2 s after about 13 hours on one channel. Long plays
