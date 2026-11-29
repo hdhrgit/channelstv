@@ -139,7 +139,7 @@ dependencies:
       type: service
     version: 9.3.0
   videojet:
-    component_hash: d80406cf6914f45f3e87c94fa1e85e45b61d82e1d1925049d7a34d50211fbdd1
+    component_hash: 2667d0a6a2dbe7ddd39b6b0aca514b7cffe7187dd24991d352984e5a1b2ba43b
     dependencies:
     - name: idf
       version: '>=5.4'
@@ -149,7 +149,7 @@ dependencies:
       type: git
     targets:
     - esp32s3
-    version: a8f4290e90cb70e9c6879f7d3c835b5cec3b3c31
+    version: 3cac92eb775380c7ce010955d2abf0997745b6b4
 direct_dependencies:
 - espressif/esp_audio_codec
 - espressif/esp_audio_effects
@@ -162,6 +162,6 @@ direct_dependencies:
 - idf
 - lvgl/lvgl
 - videojet
-manifest_hash: fbac706b04c314cfe859dca753b5f85354eda7db3cb0a6bfb9a38270da9a7e4a
+manifest_hash: af7ed0310005d214d1b395d3422e66493a93a57d9c13b5cea5ec2de0fde52440
 target: esp32s3
 version: 2.0.0
