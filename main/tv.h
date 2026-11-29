@@ -34,6 +34,10 @@ bool tv_seek_ignored(void);
 // has the screen (to render an overlay with LVGL). Waits for it, up to a second; false if
 // nothing plays or the stream stalled. fn must be quick, and arg must outlive the call.
 bool tv_call_locked(void (*fn)(void *), void *arg);
+// Sets the screen's brightness (board_backlight) from the drawer, before its next frame: the panel
+// is the drawer's while a picture plays, and an AMOLED's brightness is a command on its bus.
+// False (and nothing done) when the drawer isn't running.
+bool tv_backlight(int percent);
 // The next frame drawn, as I420 (w x h, Y stride w; it sits centred on the screen), for
 // /api/screen. NULL if no picture is up or none came within timeout_ms. The buffer stays
 // valid until the next call; call from one task only.

@@ -1568,13 +1568,22 @@ int ui_brightness(void)
     return s_bright;
 }
 
+// From any task (/api/settings runs in the web server's): an AMOLED's brightness is a command on
+// the panel's bus, so only the one drawing may send it, the drawer while a picture plays and
+// LVGL otherwise.
 void ui_set_brightness(int percent)
 {
     percent = percent < 20 ? 20 : percent > 100 ? 100 : percent;
     s_bright = percent;
     display_save("bright", percent);
-    if (!s_dimmed && !s_screen_off) {
-        board_backlight(percent);
+    if (s_dimmed || s_screen_off || tv_backlight(percent)) {
+        return;
+    }
+    if (lvgl_port_lock(500)) { // recursive: fine from a tap, which holds it already
+        if (!tv_backlight(percent)) {
+            board_backlight(percent);
+        }
+        lvgl_port_unlock();
     }
 }
 
@@ -2547,8 +2556,8 @@ void ui_start(void)
     show(s_fling_box, false);
     lv_timer_create(refresh, 100, NULL);
     refresh(NULL);
-    lvgl_port_unlock();
     board_backlight(s_bright);
+    lvgl_port_unlock();
     tv_set_touch_handler(on_tv_touch);
     // stack in PSRAM: it only does network I/O
     xTaskCreateWithCaps(browse_task, "browse", 6144, NULL, 3, NULL, MALLOC_CAP_SPIRAM);

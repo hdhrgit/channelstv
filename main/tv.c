@@ -311,6 +311,7 @@ static uint8_t *s_fb[NUM_FB]; // I420
 static QueueHandle_t s_free_q, s_full_q;
 static clock_t_ s_clk;
 static volatile bool s_draw_running;
+static volatile int s_backlight_want = -1;      // tv_backlight(): for the drawer, -1 when none
 static volatile int s_pic_w, s_pic_h;           // the stream's picture
 static volatile bool s_banner_want;             // "Catching up..." under the picture
 static uint16_t *volatile s_banner;             // panel-order RGB565, LCD_W x BANNER_H, in PSRAM: the
@@ -342,6 +343,11 @@ static void draw_task(void *arg)
     frame_t fr;
     bool banner_on = false;
     while ((s_drstate = "waiting", xQueueReceive(s_full_q, &fr, portMAX_DELAY)) && fr.buf != FR_END) {
+        int bl = s_backlight_want;
+        if (bl >= 0) {
+            s_backlight_want = -1;
+            board_backlight(bl); // waits for the pixels already on their way
+        }
         if (board_rotation_apply()) {
             s_overlay_dirty = true; // the whole screen again, the new way up
         }
@@ -1520,6 +1526,15 @@ bool tv_call_locked(void (*fn)(void *), void *arg)
         s_hook = NULL; // the stream has stalled: not now
         return false;
     }
+    return true;
+}
+
+bool tv_backlight(int percent)
+{
+    if (!s_draw_running) {
+        return false;
+    }
+    s_backlight_want = percent;
     return true;
 }
 
