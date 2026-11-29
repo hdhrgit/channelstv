@@ -18,6 +18,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_ota_ops.h"
 #include "esp_pm.h"
 #include "esp_system.h"
@@ -445,9 +446,12 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         ip_event_got_ip_t *e = data;
         snprintf(s_ip, sizeof(s_ip), IPSTR, IP2STR(&e->ip_info.ip));
         s_connected = true;
-        s_joined = true;
         s_fails = 0;
         ESP_LOGI(TAG, "got ip %s", s_ip);
+        if (!s_joined) {
+            esp_netif_sntp_start();
+        }
+        s_joined = true;
         // reaching the network proves a freshly flashed image is good
         esp_ota_mark_app_valid_cancel_rollback();
         setup_on_got_ip(s_ip);
@@ -460,6 +464,15 @@ static void wifi_start(void)
     esp_event_loop_create_default();
     esp_netif_t *netif = esp_netif_create_default_wifi_sta();
     esp_netif_set_hostname(netif, "channelstv");
+    // the wall clock, for the web server's Date header: the NTP server DHCP names (server 0),
+    // else the public pool; asked for before connecting, so the first lease carries it
+    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    sntp.start = false;
+    sntp.wait_for_sync = false;
+    sntp.server_from_dhcp = true;
+    sntp.renew_servers_after_new_IP = true;
+    sntp.index_of_first_server = 1;
+    esp_netif_sntp_init(&sntp);
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&init_cfg);
     const esp_timer_create_args_t rt = {.callback = retry, .name = "wifi retry"};

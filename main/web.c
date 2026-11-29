@@ -6,11 +6,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_app_desc.h"
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
+#include "esp_mac.h"
 #include "esp_http_server.h"
 #include "esp_lvgl_port.h"
 #include "esp_ota_ops.h"
@@ -702,11 +704,40 @@ static esp_err_t wifi_forget(httpd_req_t *req)
     return ESP_OK;
 }
 
+// On every answer: which board, firmware and start this is, and the board's clock (only once
+// SNTP has set it, so no Date means not synced). httpd keeps pointers to the values until the
+// answer is sent, and answers one request at a time: static buffers do.
+static void id_headers(httpd_req_t *req)
+{
+    static char server[40], board[64], id[8], uptime[24], date[32];
+    snprintf(server, sizeof(server), "channelstv/%s", CHANNELSTV_VERSION);
+    httpd_resp_set_hdr(req, "Server", server);
+    const board_info_t *bi = board_info();
+    snprintf(board, sizeof(board), bi->rev[0] ? "%s %s" : "%s", bi->name, bi->rev);
+    httpd_resp_set_hdr(req, "X-Board", board);
+    if (!id[0]) {
+        uint8_t mac[6] = {0};
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+        snprintf(id, sizeof(id), "%02x%02x%02x", mac[3], mac[4], mac[5]);
+    }
+    httpd_resp_set_hdr(req, "X-Board-Id", id);
+    snprintf(uptime, sizeof(uptime), "%lld", esp_timer_get_time() / 1000000);
+    httpd_resp_set_hdr(req, "X-Uptime", uptime);
+    time_t now = time(NULL);
+    struct tm tm;
+    gmtime_r(&now, &tm);
+    if (tm.tm_year + 1900 >= 2025 &&
+        strftime(date, sizeof(date), "%a, %d %b %Y %H:%M:%S GMT", &tm)) {
+        httpd_resp_set_hdr(req, "Date", date);
+    }
+}
+
 // While the hotspot is open, any address the board doesn't know (a phone's captive portal
 // check) goes to the setup page.
 static esp_err_t not_found(httpd_req_t *req, httpd_err_code_t code)
 {
     char ip[16], loc[40];
+    id_headers(req);
     setup_ap_ip(ip, sizeof(ip));
     if (!ip[0]) {
         return httpd_resp_send_err(req, HTTPD_404_NOT_FOUND, "not found");
@@ -816,6 +847,7 @@ typedef struct {
 static esp_err_t gate(httpd_req_t *req)
 {
     const route_t *r = req->user_ctx;
+    id_headers(req);
     bool ok = r->access == ANYONE || r->access == OTA_SWITCH || app_web_mode() == WEB_FULL ||
               (r->access == SETUP && setup_active());
     if (!ok) {
@@ -847,6 +879,7 @@ void web_apply(void)
     cfg.max_uri_handlers = 27;
 #endif
     cfg.recv_wait_timeout = 15;
+    cfg.max_resp_headers = 10; // id_headers' 5 and a handler's own
     // a browser keeps several connections open per page: close the idlest instead of refusing
     cfg.lru_purge_enable = true;
     if (httpd_start(&s_server, &cfg) != ESP_OK) {

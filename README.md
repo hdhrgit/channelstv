@@ -213,6 +213,11 @@ the screen. The API (all `GET` unless shown):
 
 [`main/web.h`](main/web.h) has every parameter.
 
+Every answer names the board: `Server: channelstv/<version>`, `X-Board` (the model and its
+revision), `X-Board-Id` (the last three bytes of its Wi-Fi MAC) and `X-Uptime` (seconds). The
+board sets its clock over SNTP, from the NTP server DHCP names or else `pool.ntp.org`; once it
+has, answers carry a `Date` too, so no `Date` means the clock isn't set yet.
+
 **Security:** it's plain HTTP with no login and no HTTPS, made for a home network you trust.
 Anyone who can reach the board can use what Web control allows, so keep it read-only (or off)
 unless you are using the page, and turn OTA updates on only to update; only a finger on the
