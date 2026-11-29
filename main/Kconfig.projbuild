@@ -11,6 +11,13 @@ config CHANNELSTV_WIFI_PASSWORD
     string "Wi-Fi password"
     default ""
 
+config CHANNELSTV_TZ
+    string "Time zone of the menus' clock"
+    default "PST8PDT,M3.2.0,M11.1.0"
+    help
+        A POSIX TZ string, for example "CET-1CEST,M3.5.0,M10.5.0/3" for central Europe or
+        "UTC0".
+
 choice CHANNELSTV_H264_DECODER
     prompt "H.264 decoder"
     default CHANNELSTV_DEC_VIDEOJET

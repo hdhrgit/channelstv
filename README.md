@@ -159,6 +159,10 @@ The setup page then offers **Back to <network>** for the one just forgotten.
   VOL+ and VOL- change the volume. On the AMOLED-1.8: PWR (the lower key) does the same and
   switches the board on. BOOT (the upper key): a tap mutes or unmutes; held, it turns the volume
   down 5 % at a time; tapped and then held, up. Any change of volume unmutes.
+- **Clock:** once the board has the time (SNTP, see [Web page and API](#web-page-and-api)), menus
+  left untouched for a minute give way to the time, HH:MM, grey on black and in a new place each
+  minute, turned with the board. A touch takes it away without reaching the rows under it. The
+  time zone is a menuconfig setting (channelstv → Time zone), Pacific by default.
 - **Web page and API:** see [below](#web-page-and-api); read-only until Settings → Web control
   says otherwise.
 

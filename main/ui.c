@@ -15,7 +15,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "esp_heap_caps.h"
+#include "esp_random.h"
 #include "esp_wifi.h"
 #include "esp_app_desc.h"
 #include "cJSON.h"
@@ -2236,6 +2238,74 @@ static void battery_line(void)
     }
 }
 
+// The clock over the menus once they have sat idle CLOCK_IDLE_MS: HH:MM, grey on black, in
+// a new place each minute so the AMOLED's pixels age alike. Only once SNTP has set the clock.
+#define CLOCK_IDLE_MS 60000
+static lv_obj_t *s_clock, *s_clock_lbl;
+
+static void clock_touch(lv_event_t *e)
+{
+    lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN); // the touch only wakes: the rows under it don't get it
+    lv_display_trigger_activity(NULL);
+}
+
+static void build_clock(void)
+{
+    s_clock = lv_obj_create(lv_layer_top());
+    lv_obj_remove_style_all(s_clock);
+    lv_obj_set_size(s_clock, LCD_W, LCD_H);
+    lv_obj_set_style_bg_color(s_clock, lv_color_hex(0x000000), 0);
+    lv_obj_set_style_bg_opa(s_clock, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_clock, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(s_clock, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(s_clock, clock_touch, LV_EVENT_PRESSED, NULL);
+    s_clock_lbl = label(s_clock, ttf(PX(64)), C_DIM);
+    lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void clock_tick(int64_t inactive)
+{
+    static int shown_min = -1, shown_rot;
+    static int64_t busy_us; // playback counts as use: a stop from the web page doesn't bring the clock at once
+    int64_t now_us = esp_timer_get_time();
+    if (s_play_busy || tv_playing()) {
+        busy_us = now_us;
+    }
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    bool want = tm.tm_year + 1900 >= 2025 && inactive > CLOCK_IDLE_MS &&
+                now_us - busy_us > CLOCK_IDLE_MS * 1000LL && s_view != VIEW_CAL && !setup_active();
+    if (!want) {
+        if (!lv_obj_has_flag(s_clock, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
+        }
+        shown_min = -1;
+        return;
+    }
+    // on the tall AMOLED the menus stay upright when the board turns: the clock turns itself
+    int rot = (board_video_rotation() - board_rotation()) & 3;
+    int min = tm.tm_hour * 60 + tm.tm_min;
+    if (min == shown_min && rot == shown_rot) {
+        return;
+    }
+    shown_min = min;
+    shown_rot = rot;
+    lv_label_set_text_fmt(s_clock_lbl, "%02d:%02d", tm.tm_hour, tm.tm_min);
+    lv_obj_update_layout(s_clock_lbl);
+    int w = lv_obj_get_width(s_clock_lbl), h = lv_obj_get_height(s_clock_lbl);
+    lv_obj_set_style_transform_pivot_x(s_clock_lbl, w / 2, 0);
+    lv_obj_set_style_transform_pivot_y(s_clock_lbl, h / 2, 0);
+    lv_obj_set_style_transform_rotation(s_clock_lbl, (4 - rot) % 4 * 900, 0); // back by the board's turn
+    // where its centre may go, so that the turned text stays on the screen
+    int vw = rot & 1 ? h : w, vh = rot & 1 ? w : h;
+    int room_x = LCD_W - vw, room_y = LCD_H - vh;
+    int cx = vw / 2 + (room_x > 0 ? (int)(esp_random() % room_x) : 0);
+    int cy = vh / 2 + (room_y > 0 ? (int)(esp_random() % room_y) : 0);
+    lv_obj_set_pos(s_clock_lbl, cx - w / 2, cy - h / 2);
+    lv_obj_remove_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void refresh(lv_timer_t *timer)
 {
     if (s_loading_us && esp_timer_get_time() - s_loading_us > LOADING_SHOW_US) {
@@ -2270,6 +2340,7 @@ static void refresh(lv_timer_t *timer)
         s_screen_off = off;
         board_backlight(off ? 0 : dim ? BL_DIM : s_bright);
     }
+    clock_tick(inactive);
     if (s_back_wanted) {
         s_back_wanted = false;
         go_back();
@@ -2546,6 +2617,7 @@ void ui_start(void)
     lv_obj_center(s_toast);
     lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
 
+    build_clock();
     build_power_overlay();
     // the fling's page number, large over the list
     s_fling_box = box(lv_layer_top(), 0, 0, PX(150), PX(64), 0x000000);

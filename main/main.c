@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_event.h"
@@ -473,6 +474,8 @@ static void wifi_start(void)
     sntp.renew_servers_after_new_IP = true;
     sntp.index_of_first_server = 1;
     esp_netif_sntp_init(&sntp);
+    setenv("TZ", CONFIG_CHANNELSTV_TZ, 1); // the menus' clock
+    tzset();
     wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
     esp_wifi_init(&init_cfg);
     const esp_timer_create_args_t rt = {.callback = retry, .name = "wifi retry"};
