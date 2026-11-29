@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.0 (2026-11-29)
+
+- A clock: menus left untouched for a minute show the time, HH:MM, in a new place each minute
+  and turned with the board. The time zone is a menuconfig setting, Pacific by default.
+- The board sets its clock over SNTP, from the NTP server DHCP names or else `pool.ntp.org`.
+- Every web answer names the board: `Server`, `X-Board`, `X-Board-Id` and `X-Uptime`, and a
+  `Date` once the clock is set.
+- The web page has an icon (`/favicon.ico`).
+- Fixed: setting the brightness from `/api/settings` during playback could crash the board.
+
 ## v0.7.2 (2026-11-29)
 
 - Faster deblocking in the decoder: smoother worst-case frames. The decoder change is in VideoJet:
