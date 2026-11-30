@@ -14,6 +14,7 @@
   the flash's partitions; `/api/chips` gives them as `memory` and `partitions`.
 - The chips page shows the board's version after its name (V1 or V2 on the AMOLED-1.8)
   instead of a Version row that said "only one" on the other boards.
+- The chips page refreshes every 10 s, not every second.
 
 ## v0.9.2 (2026-11-30)
 
