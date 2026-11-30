@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## v0.9.1 (2026-11-30)
 
-- Video is drawn straight from the decoder's frames instead of a copy of each: the decoder
-  (VideoJet a8fee45, `vj_decoder_set_hold_frames`) keeps the five the player queues. Less
-  work and memory traffic per frame, so decoding is faster, Fill on the AMOLED-2.06 keeps
-  up without dropping frames, and playback takes less PSRAM.
-- Faster sideways video: the picture's rows are written where the panel wants them, not moved
-  over afterwards. Fill on the AMOLED-2.06 keeps up with the stream now.
+- Faster video, and Fill on the AMOLED-2.06 at 24 fps (it was about 20):
+  - Video is drawn straight from the decoder's frames instead of a copy of each. The decoder
+    (VideoJet a8fee45, `vj_decoder_set_hold_frames`) keeps the five the player queues, so
+    decoding is faster and playback takes less PSRAM.
+  - Sideways, the picture's rows are written where the panel wants them instead of being moved
+    over afterwards.
 - README and the release notes: flashing the full image at `0x0` resets the settings; how to
   write it over USB without losing them.
 
