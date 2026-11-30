@@ -10,6 +10,7 @@
 - Version & board shows the flash chip's own size.
 - The web page's Picture choices show the sizes this board asks for (they always said the 1.54's).
 - The web page shows the screenshot at the screen's own size and shape (it squeezed the AMOLEDs' into a square).
+- `/api/screen` pads its rows as BMP requires: on a 410-wide screen the picture came out slanted.
 
 ## v0.8.0 (2026-11-29)
 

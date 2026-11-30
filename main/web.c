@@ -549,7 +549,7 @@ static esp_err_t perf_hashes(httpd_req_t *req)
 // ("Tuning", toasts) blended over it.
 static esp_err_t screen(httpd_req_t *req)
 {
-    int row = LCD_W * 3, size = 54 + row * LCD_H;
+    int row = (LCD_W * 3 + 3) & ~3, size = 54 + row * LCD_H; // BMP rows are padded to 4 bytes (410 x 3 is not)
     uint8_t *bmp = heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM);
     if (!bmp) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "memory");
