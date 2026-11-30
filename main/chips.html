@@ -72,7 +72,7 @@ async function load() {
     chipsShown = true;
     $('chips').innerHTML = (d.chips || []).map(c => `<tr><td>${esc(c.part)}</td><td class="role">${esc(c.role)}</td>` +
       `<td class="addr">${esc(c.addr || '-')}</td><td>${esc(c.id)}</td>` +
-      `<td class="${c.ok ? 'good' : 'bad'}">${c.ok ? 'ok' : 'missing'}</td></tr>`).join('');
+      (c.ok === null ? '<td>-</td></tr>' : `<td class="${c.ok ? 'good' : 'bad'}">${c.ok ? 'ok' : 'missing'}</td></tr>`)).join('');
     $('i2c').textContent = 'Answered on the I2C bus at boot: ' + (d.i2c || 'nothing');
   }
   const bat = d.battery || {};

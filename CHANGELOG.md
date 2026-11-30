@@ -4,7 +4,7 @@
 
 - The chips page no longer calls the AMOLEDs' FT3168 touch chip missing when it only sleeps:
   it stops answering I2C some seconds after the last touch, so the page says it answered
-  before and is asleep until touched.
+  before and is asleep until touched, with "-" for ok or missing (`"ok": null` in `/api/chips`).
 - The chips page shows the board's version after its name (V1 or V2 on the AMOLED-1.8)
   instead of a Version row that said "only one" on the other boards.
 

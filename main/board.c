@@ -1193,15 +1193,15 @@ static int peek(uint8_t addr, uint8_t reg)
 }
 
 // One chip as a JSON object: its part, what it does, where it sits (addr -1: not on I2C), what
-// identified it, and whether it answered.
-static int chip(char *buf, size_t len, int pos, const char *part, const char *role, int addr, const char *id, bool ok)
+// identified it, and whether it answered (ok -1: can't tell now, null in the JSON).
+static int chip(char *buf, size_t len, int pos, const char *part, const char *role, int addr, const char *id, int ok)
 {
     char a[8] = "";
     if (addr >= 0) {
         snprintf(a, sizeof(a), "0x%02x", addr);
     }
     return addf(buf, len, pos, "%s{\"part\":\"%s\",\"role\":\"%s\",\"addr\":\"%s\",\"id\":\"%s\",\"ok\":%s}",
-                pos > 1 ? "," : "", part, role, a, id, ok ? "true" : "false");
+                pos > 1 ? "," : "", part, role, a, id, ok < 0 ? "null" : ok ? "true" : "false");
 }
 
 void board_chips_json(char *buf, size_t len)
@@ -1246,7 +1246,7 @@ void board_chips_json(char *buf, size_t len)
         } else {
             snprintf(id, sizeof(id), "no answer");
         }
-        pos = chip(buf, len, pos, v2 ? "CST816" : "FT3168", "touch", v2 ? 0x15 : 0x38, id, t >= 0 || s_touch_id >= 0);
+        pos = chip(buf, len, pos, v2 ? "CST816" : "FT3168", "touch", v2 ? 0x15 : 0x38, id, t >= 0 ? 1 : s_touch_id >= 0 ? -1 : 0);
         int p = peek(PMU_ADDR, 0x03);
         snprintf(id, sizeof(id), p >= 0 ? "IC type 0x%02x" : "no answer", p);
         pos = chip(buf, len, pos, "AXP2101", "power, battery charger, PWR key", PMU_ADDR, id, p == 0x4a);
