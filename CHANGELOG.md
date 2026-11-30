@@ -1,19 +1,22 @@
 # Changelog
 
-## Unreleased
+## v0.9.0 (2026-11-30)
 
 - The Waveshare ESP32-S3-Touch-AMOLED-2.06 (410x502, CO5300 and FT3168): the same image runs on
-  it, told apart from the AMOLED-1.8 at start-up, with everything the AMOLED-1.8 does. It asks the
-  bridge for 502x282 sideways (502x410 on Fill).
+  it, told apart from the AMOLED-1.8 at start-up, with everything the AMOLED-1.8 does. Sideways it
+  asks the bridge for 502x282 (16:9), 502x376 (4:3) or 502x410 (Fill); 16:9 plays at 24 fps.
 - Faster sideways video on a picture whose width isn't a multiple of 8 (502 on the AMOLED-2.06):
   the fast colour conversion takes any even width and column now. The same output, bit for bit.
+- The centre 4:3 on the AMOLEDs comes at its size on the screen (448x336 on the 1.8, 502x376 on
+  the 2.06), not 320x240 stretched.
+- OTA updates work on the AMOLED-2.06: its flash chip runs at 120 MHz without the high
+  performance mode IDF has for others.
+- The web page's Picture choices show the sizes this board gets, from `/api/status`
+  (`bridge.sizes`); they always said the 1.54's.
+- The screenshot (`/api/screen` and the web page): the screen's own size and shape (it was
+  squeezed into a square), landscape while video plays sideways, and no longer slanted on a
+  410-wide screen.
 - Version & board shows the flash chip's own size.
-- OTA updates work on the AMOLED-2.06: its flash chip runs at 120 MHz without the high performance mode IDF has for others.
-- The centre 4:3 on the AMOLEDs comes at its size on the screen (448x336 on the 1.8, 502x376 on the 2.06 sideways), not 320x240 stretched.
-- The web page's Picture choices show the sizes this board gets, from `/api/status` (`bridge.sizes`); they always said the 1.54's.
-- The web page shows the screenshot at the screen's own size and shape (it squeezed the AMOLEDs' into a square).
-- `/api/screen` pads its rows as BMP requires: on a 410-wide screen the picture came out slanted.
-- `/api/screen` turns with the video: sideways on an AMOLED it is landscape, the picture as it is seen.
 
 ## v0.8.0 (2026-11-29)
 
