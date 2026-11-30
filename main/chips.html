@@ -83,7 +83,7 @@ async function load() {
     ['Temperature', `sensor ${d.imu_temp_c} °C, processor ${d.chip_temp_c} °C`],
     ['Battery', bat.mv ? `${(bat.mv / 1000).toFixed(2)} V, ${bat.percent}%${bat.charging ? ', charging' : ''}` : 'none'],
     ['USB power', bat.usb ? 'yes' : 'no'],
-    ['Last touch', last ? (last[3] < 0 ? `lifted at ${last[1]}, ${last[2]}` : `${last[3]}, ${last[4]} (raw ${last[1]}, ${last[2]})`) : 'none yet'],
+    ['Last touch', last ? (last[3] < 0 ? `lifted at ${last[1]}, ${last[2]}` : `${last[3]}, ${last[4]} (raw ${last[1]}, ${last[2]})`) : '-'],
   ]);
 }
 load();

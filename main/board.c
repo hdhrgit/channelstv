@@ -1240,9 +1240,9 @@ void board_chips_json(char *buf, size_t len)
             s_touch_id = t;
             snprintf(id, sizeof(id), "chip ID 0x%02x", t);
         } else if (s_touch_id > 0) {
-            snprintf(id, sizeof(id), "chip ID 0x%02x, asleep until touched", s_touch_id);
+            snprintf(id, sizeof(id), "chip ID 0x%02x", s_touch_id);
         } else if (s_touch_id == 0) {
-            snprintf(id, sizeof(id), "answered at start, asleep until touched");
+            snprintf(id, sizeof(id), "answered at start");
         } else {
             snprintf(id, sizeof(id), "no answer");
         }
