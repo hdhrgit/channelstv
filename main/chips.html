@@ -63,8 +63,7 @@ async function load() {
   }
   const b = d.board || {};
   rows($('board'), [
-    ['Board', esc(b.name || '?')],
-    ['Version', b.rev ? esc(b.rev) : 'only one'],
+    ['Board', esc(b.name || '?') + (b.rev ? ' ' + esc(b.rev) : '')],
     ['Display', esc(b.display || '?')],
     ['Touch', esc(b.touch || '?')],
     ['Screen', `${d.screen_w} x ${d.screen_h}`],
