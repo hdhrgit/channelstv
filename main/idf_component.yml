@@ -9,6 +9,7 @@ dependencies:
   espressif/esp_h264: '*'
   espressif/esp_lcd_co5300: ^2.2.0
   espressif/esp_lcd_touch_ft5x06: ^1.1.1
+  waveshare/esp_lcd_touch_cst9217: ^2.0.0
   # VideoJet (Apache-2.0), an H.264 decoder for the ESP32-S3: not in the registry, so from git,
   # pinned to the commit the decoder was measured at
   videojet:

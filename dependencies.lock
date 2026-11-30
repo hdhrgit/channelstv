@@ -150,6 +150,20 @@ dependencies:
     targets:
     - esp32s3
     version: a8fee45864036af06a0c37afe4f2279aff49e860
+  waveshare/esp_lcd_touch_cst9217:
+    component_hash: f755f8e3ae61df23413256a6a447e367a4b844538229c183ff0e89dbbdc15319
+    dependencies:
+    - name: espressif/esp_lcd_touch
+      registry_url: https://components.espressif.com
+      require: public
+      version: ^1.1.0
+    - name: idf
+      require: private
+      version: '>=4.4.2'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 2.0.0
 direct_dependencies:
 - espressif/esp_audio_codec
 - espressif/esp_audio_effects
@@ -162,6 +176,7 @@ direct_dependencies:
 - idf
 - lvgl/lvgl
 - videojet
-manifest_hash: 1a6d475c5ec4ad605919ebba214908b5bcf2e31dff23097bd6eea3a61b94a373
+- waveshare/esp_lcd_touch_cst9217
+manifest_hash: a31c71bbdf69ac784bd7e42a353e438b913232fd3563b064b4b92e8cc2f4473a
 target: esp32s3
 version: 2.0.0

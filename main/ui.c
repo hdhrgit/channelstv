@@ -1645,7 +1645,10 @@ void ui_set_clock_brightness(int percent)
 static const char *cal_key(void)
 {
     board_id_t id = board_info()->id;
-    return id == BOARD_AMOLED206 ? "touchcal_a206" : id == BOARD_AMOLED18 ? "touchcal_a18" : "touchcal";
+    return id == BOARD_AMOLED216   ? "touchcal_a216"
+           : id == BOARD_AMOLED206 ? "touchcal_a206"
+           : id == BOARD_AMOLED18  ? "touchcal_a18"
+                                   : "touchcal";
 }
 
 static void cal_load(void)

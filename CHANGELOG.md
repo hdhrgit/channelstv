@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The Waveshare ESP32-S3-Touch-AMOLED-2.16 (480x480, CO5300 and CST9220): the same image runs
+  on it, told apart from the AMOLED-2.06 by its touch chip. Its panel's tearing-effect line
+  isn't wired to the ESP32, so its video is written unsynced.
 - The chips page no longer calls the AMOLEDs' FT3168 touch chip missing when it only sleeps:
   it stops answering I2C some seconds after the last touch, so the page gives the ID it read
   before, with "-" for ok or missing (`"ok": null` in `/api/chips`). "Last touch" before any

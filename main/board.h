@@ -6,6 +6,8 @@
 //   key, BOOT as the only other key.
 // - Waveshare ESP32-S3-Touch-AMOLED-2.06: the same on other pins, 410x502 (CO5300, FT3168 touch),
 //   without the IO expander, with ES7210 mics as on the 1.54.
+// - Waveshare ESP32-S3-Touch-AMOLED-2.16: the 2.06's parts on its own pins, 480x480 (CO5300, CST9220
+//   touch), its panel's TE line not wired to the ESP32.
 #pragma once
 
 #include <stdbool.h>
@@ -20,7 +22,7 @@
 extern int g_lcd_w, g_lcd_h;
 #define LCD_W g_lcd_w
 #define LCD_H g_lcd_h
-#define LCD_MAX_W 410 // the widest of the boards' panels
+#define LCD_MAX_W 480 // the widest of the boards' panels
 // Rows in each of LVGL's two draw buffers (internal DMA RAM; playback borrows them as its strips):
 // 20 (448 rows of the AMOLED-1.8 in 23 strips, the last one 8); the sideways picture goes out in tiles of the same size
 #define DRAW_LINES 20
@@ -58,7 +60,7 @@ typedef struct {
 } touch_log_t;
 int board_touch_log(touch_log_t *out, int max);
 
-typedef enum { BOARD_LCD154, BOARD_AMOLED18, BOARD_AMOLED206 } board_id_t;
+typedef enum { BOARD_LCD154, BOARD_AMOLED18, BOARD_AMOLED206, BOARD_AMOLED216 } board_id_t;
 typedef struct {
     board_id_t id;
     const char *name;    // "Waveshare ESP32-S3-Touch-AMOLED-1.8"
@@ -130,7 +132,7 @@ void board_turn_rect(int x, int y, int w, int h, int rot, int *px, int *py);
 void board_turn_rows(const uint16_t *src, int w, int h, int rot, int first, int lines, uint16_t *dst);
 // A w x h RGB565 block turned rot in place (w * h at most LCD_MAX_W * 20).
 void board_turn_in_place(uint16_t *p, int w, int h, int rot);
-// On a panel with its tearing effect line (the AMOLEDs), waits until the panel's refresh has
+// On a panel with its tearing effect line (the AMOLED-1.8 and 2.06), waits until the panel's refresh has
 // just passed panel row y, so a picture written from y downwards stays behind the refresh and
 // never shows half old, half new. Returns at once without the line, with the sync off, or if
 // the pulses stopped; it never waits longer than one refresh.
