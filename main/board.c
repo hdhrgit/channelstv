@@ -1109,6 +1109,11 @@ bool board_accel(float *x, float *y, float *z)
         // right (Waveshare's ball demo), where the 1.54's +y points up and +x left
         *x = -sy;
         *y = sx;
+        if (A216) {
+            // the AMOLED-2.16's x runs the other way (turning the cube by hand: standing up read
+            // -1 g on x and showed the picture upside down; its y as the 1.8's)
+            *x = -*x;
+        }
     } else {
         *x = sx;
         *y = sy;
