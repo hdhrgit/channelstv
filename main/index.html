@@ -100,6 +100,16 @@
     <option value="1">1 min</option><option value="5">5 min</option><option value="10">10 min</option>
     <option value="30">30 min</option><option value="never">never</option>
   </select>
+  <label for="saver">After a minute untouched</label>
+  <select id="saver">
+    <option value="clock">show the clock</option><option value="dim">dim the screen</option>
+    <option value="dark">turn the screen dark</option><option value="none">do nothing</option>
+  </select>
+  <label for="clockbright">Clock brightness</label>
+  <select id="clockbright">
+    <option value="10">10%</option><option value="20">20%</option><option value="40">40%</option>
+    <option value="60">60%</option><option value="80">80%</option><option value="100">100%</option>
+  </select>
   <label for="volume">Volume <span id="volv"></span></label>
   <input id="volume" type="range" min="0" max="100" step="5">
   <div class="row">
@@ -160,7 +170,7 @@ async function refresh() {
       $('volume').value = s.volume;
       $('volv').textContent = s.volume + '%';
       fetch('/api/rotation').then(r => r.json()).then(r => $('rotation').value = String(r.setting)).catch(() => {});
-      fetch('/api/settings').then(r => r.json()).then(r => { $('name').value = r.name || ''; document.title = r.name ? r.name + ' - channelstv' : 'channelstv'; if (r.fps !== undefined) { $('fpsrow').hidden = false; $('picfull').hidden = false; $('fps').value = String(r.fps); } $('bitrate').value = String(r.bitrate ?? 'auto'); bitrateWarn(); $('brightness').value = String(r.brightness); $('dim').value = String(r.dim); $('off').value = String(r.off); }).catch(() => {});
+      fetch('/api/settings').then(r => r.json()).then(r => { $('name').value = r.name || ''; document.title = r.name ? r.name + ' - channelstv' : 'channelstv'; if (r.fps !== undefined) { $('fpsrow').hidden = false; $('picfull').hidden = false; $('fps').value = String(r.fps); } $('bitrate').value = String(r.bitrate ?? 'auto'); bitrateWarn(); $('brightness').value = String(r.brightness); $('dim').value = String(r.dim); $('off').value = String(r.off); $('saver').value = r.saver; $('clockbright').value = String(r.clockbright); }).catch(() => {});
     }
   } catch (e) {
     $('status').innerHTML = '<dt>Status</dt><dd class="bad">the board doesn\'t answer</dd>';
@@ -171,7 +181,7 @@ function bitrateWarn() { $('bitratewarn').hidden = !(Number($('bitrate').value) 
 $('bitrate').onchange = bitrateWarn;
 $('volume').oninput = () => $('volv').textContent = $('volume').value + '%';
 $('save').onclick = async () => {
-  const q = new URLSearchParams({name: $('name').value.trim(), bridge: $('bridge').value.trim(), picture: $('picture').value, ...($('fpsrow').hidden ? {} : {fps: $('fps').value}), bitrate: $('bitrate').value, volume: $('volume').value, brightness: $('brightness').value, dim: $('dim').value, off: $('off').value});
+  const q = new URLSearchParams({name: $('name').value.trim(), bridge: $('bridge').value.trim(), picture: $('picture').value, ...($('fpsrow').hidden ? {} : {fps: $('fps').value}), bitrate: $('bitrate').value, volume: $('volume').value, brightness: $('brightness').value, dim: $('dim').value, off: $('off').value, saver: $('saver').value, clockbright: $('clockbright').value});
   await fetch('/api/settings?' + q);
   await fetch('/api/rotation?set=' + $('rotation').value);
   setTimeout(refresh, 500);

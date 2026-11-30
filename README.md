@@ -156,7 +156,8 @@ The setup page then offers **Back to <network>** for the one just forgotten.
   by the picture's size and frame rate; over 700 kbps the board may drop frames or stutter, and the row shows ⚠),
   Rotation, Backlight
   (20 to 100 %), Dim and Off (on battery, after 30 s or 1, 5 or 10 minutes untouched, and after
-  1, 5, 10 or 30 minutes, or never; a touch or key brings it back), Find the bridge again, and
+  1, 5, 10 or 30 minutes, or never; a touch or key brings it back), Saver and Clock (the
+  screensaver and its brightness, see Clock below), Find the bridge again, and
   Version & board (the firmware version; tap it for the board's address, the bridge's address,
   version, how it was found and its whole name, then the board, its display, each chip with its
   ID and whether it answered, the firmware build, the Wi-Fi signal and channel, the battery,
@@ -172,8 +173,11 @@ The setup page then offers **Back to <network>** for the one just forgotten.
   down 5 % at a time; tapped and then held, up. Any change of volume unmutes.
 - **Clock:** once the board has the time (SNTP, see [Web page and API](#web-page-and-api)), menus
   left untouched for a minute give way to the time, HH:MM, grey on black and in a new place each
-  minute, turned with the board. A touch takes it away without reaching the rows under it. The
-  time zone is a menuconfig setting (channelstv → Time zone), Pacific by default.
+  minute, turned with the board, with the backlight at Settings → Clock (10 to 100 %, default 20;
+  never brighter than Backlight, or than the battery's dimming allows). A touch takes it away
+  without reaching the rows under it. Settings → Saver picks the clock (the default), the
+  menus dimmed to 10 %, the screen dark, or none; on USB as on battery. The time zone is a
+  menuconfig setting (channelstv → Time zone), Pacific by default.
 - **Web page and API:** see [below](#web-page-and-api); read-only until Settings → Web control
   says otherwise.
 
@@ -204,16 +208,17 @@ With Web control **full**, the page shows the status, browses the bridge's folde
 titles and plays from them, sets the board's name (shown at the top of its screen instead of
 the bridge's, to tell boards apart), the bridge address, the picture, the frame rate (AMOLED-1.8),
 the bitrate, the rotation, the
-backlight, when the screen dims and goes off on battery, and the volume, and shows a picture of
+backlight, when the screen dims and goes off on battery, the screensaver and the clock's
+brightness, and the volume, and shows a picture of
 the screen. The API (all `GET` unless shown):
 
 | Address | What it does | Read-only |
 |---|---|---|
 | `/` | the page (only the status while read-only) | yes |
-| `/api/status` | the board, Wi-Fi, battery, memory, the bridge, playback, Web control and OTA | yes |
+| `/api/status` | the board, Wi-Fi, battery, memory, the backlight's level now, the bridge, playback, Web control and OTA | yes |
 | `/chips`, `/api/chips` | the board and its chips, their IDs, and what the motion sensor, battery and touch read now | yes |
 | `POST /api/ota` | an app image (`channelstv-<version>-ota.bin`) to flash and restart into | its own switch |
-| `/api/settings?name=N&bridge=host[:port]&picture=16x9\|4x3\|full&fps=15\|20\|24&bitrate=auto\|250\|400\|550\|700\|1000\|1500&volume=0..100&brightness=20..100&dim=30s\|1\|5\|10\|never&off=1\|5\|10\|30\|never` | sets any of them; `bridge=` empty goes back to finding it, `name=` empty shows the bridge's name again. `picture=full` and `fps` are the AMOLED-1.8's; the 1.54 neither takes nor reports `fps` | |
+| `/api/settings?name=N&bridge=host[:port]&picture=16x9\|4x3\|full&fps=15\|20\|24&bitrate=auto\|250\|400\|550\|700\|1000\|1500&volume=0..100&brightness=20..100&dim=30s\|1\|5\|10\|never&off=1\|5\|10\|30\|never&saver=clock\|dim\|dark\|none&clockbright=10\|20\|40\|60\|80\|100` | sets any of them; `bridge=` empty goes back to finding it, `name=` empty shows the bridge's name again. `picture=full` and `fps` are the AMOLED-1.8's; the 1.54 neither takes nor reports `fps` | |
 | `/api/settings?size=WxH&tesync=0\|1` | until the next start: another picture size to ask the bridge for (`0x0`: the board's own), and the AMOLED-1.8's frame timing | |
 | `/api/rescan` | looks for the bridge again | |
 | `/api/browse?id=ID&start=N` | a page of a folder (`0` is the top) | |

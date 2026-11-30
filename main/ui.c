@@ -51,6 +51,9 @@
 // The backlight's level (Settings, saved), and on battery how long untouched before the screen
 // dims (seconds) and goes dark (minutes); 0: never.
 static int s_bright = 80, s_dim_s = 60, s_off_min = 5;
+// What the menus give way to once left alone (Settings, saved), and the clock's backlight level
+static int s_saver = UI_SAVER_CLOCK, s_clock_bright = 20;
+static int s_level = -1; // the backlight's level now (-1: not set yet)
 static int s_rows = 4, s_head_h = 32;
 // When a page was asked for while the one before stays on the screen (0: none). Blanking the
 // rows for the bridge's answer made the screen flash dark on every page turn; "Loading..."
@@ -286,7 +289,7 @@ static bool settings_under_note(void)
     return s_note && !lv_obj_has_flag(s_note, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(s_row[ROWS - 1], LV_OBJ_FLAG_HIDDEN);
 }
 
-enum { SET_TOUCH, SET_PICTURE, SET_FPS, SET_BITRATE, SET_ROTATION, SET_BRIGHT, SET_DIM, SET_OFF, SET_OTA, SET_WEB, SET_FIND, SET_VERSION,
+enum { SET_TOUCH, SET_PICTURE, SET_FPS, SET_BITRATE, SET_ROTATION, SET_BRIGHT, SET_DIM, SET_OFF, SET_SAVER, SET_CLOCK_BRIGHT, SET_OTA, SET_WEB, SET_FIND, SET_VERSION,
        SET_N };
 
 // The Settings rows this board shows, in order: Frame rate only on the larger panel
@@ -315,9 +318,10 @@ static int page_first(int page, int total)
 static void settings_rows(void)
 {
     static const char *const titles[SET_N] = {"Touch test", "Picture", "Frame rate", "Bitrate", "Rotation", "Backlight", "Dim", "Off",
-                                              "OTA updates", "Web control", "Find the bridge again", "Version"};
+                                              "Saver", "Clock", "OTA updates", "Web control", "Find the bridge again", "Version"};
     static const char *const web[] = {"full", "read-only", "off"};
     static const char *const rotations[] = {"auto", "0\u00b0", "90\u00b0", "180\u00b0", "270\u00b0"};
+    static const char *const savers[] = {"clock", "dim", "dark", "none"};
     int ids[SET_N], n = set_rows(ids);
     int first = page_first(s_stack[s_depth - 1].page, n);
     s_count = 0;
@@ -363,6 +367,10 @@ static void settings_rows(void)
             } else {
                 strlcpy(e->title, "Off: never", sizeof(e->title));
             }
+        } else if (k == SET_SAVER) {
+            snprintf(e->title, sizeof(e->title), "Saver: %s", savers[s_saver]);
+        } else if (k == SET_CLOCK_BRIGHT) {
+            snprintf(e->title, sizeof(e->title), "Clock: %d%%", s_clock_bright);
         } else {
             strlcpy(e->title, titles[k], sizeof(e->title));
         }
@@ -1551,6 +1559,12 @@ static void display_load(void)
         if (nvs_get_i32(h, "off", &v) == ESP_OK && v >= 0 && v <= 30) {
             s_off_min = v;
         }
+        if (nvs_get_i32(h, "saver", &v) == ESP_OK && v >= UI_SAVER_CLOCK && v <= UI_SAVER_NONE) {
+            s_saver = v;
+        }
+        if (nvs_get_i32(h, "clockbr", &v) == ESP_OK && v >= 10 && v <= 100) {
+            s_clock_bright = v;
+        }
         nvs_close(h);
     }
 }
@@ -1572,20 +1586,14 @@ int ui_brightness(void)
 
 // From any task (/api/settings runs in the web server's): an AMOLED's brightness is a command on
 // the panel's bus, so only the one drawing may send it, the drawer while a picture plays and
-// LVGL otherwise.
+// refresh() in LVGL's task otherwise (on its next tick, unless the screen is dimmed or dark).
 void ui_set_brightness(int percent)
 {
     percent = percent < 20 ? 20 : percent > 100 ? 100 : percent;
     s_bright = percent;
     display_save("bright", percent);
-    if (s_dimmed || s_screen_off || tv_backlight(percent)) {
-        return;
-    }
-    if (lvgl_port_lock(500)) { // recursive: fine from a tap, which holds it already
-        if (!tv_backlight(percent)) {
-            board_backlight(percent);
-        }
-        lvgl_port_unlock();
+    if (tv_backlight(percent)) {
+        s_level = percent; // refresh() doesn't run while playback has the screen
     }
 }
 
@@ -1609,6 +1617,28 @@ void ui_set_off_minutes(int minutes)
 {
     s_off_min = minutes <= 0 ? 0 : minutes < 5 ? 1 : minutes < 10 ? 5 : minutes < 30 ? 10 : 30;
     display_save("off", s_off_min);
+}
+
+int ui_saver(void)
+{
+    return s_saver;
+}
+
+void ui_set_saver(int saver)
+{
+    s_saver = saver < UI_SAVER_CLOCK || saver > UI_SAVER_NONE ? UI_SAVER_CLOCK : saver;
+    display_save("saver", s_saver);
+}
+
+int ui_clock_brightness(void)
+{
+    return s_clock_bright;
+}
+
+void ui_set_clock_brightness(int percent)
+{
+    s_clock_bright = percent < 15 ? 10 : percent < 30 ? 20 : percent < 50 ? 40 : percent < 70 ? 60 : percent < 90 ? 80 : 100;
+    display_save("clockbr", s_clock_bright);
 }
 
 // Each board keeps its own: the 1.54's under the name it always had
@@ -1748,6 +1778,14 @@ static void activate_row(int i)
             break;
         case SET_OFF: // 1, 5, 10, 30 min, never, 1, ...
             ui_set_off_minutes(s_off_min == 1 ? 5 : s_off_min == 5 ? 10 : s_off_min == 10 ? 30 : s_off_min == 30 ? 0 : 1);
+            settings_rows();
+            break;
+        case SET_SAVER: // clock, dim, dark, none, clock, ...
+            ui_set_saver((s_saver + 1) % (UI_SAVER_NONE + 1));
+            settings_rows();
+            break;
+        case SET_CLOCK_BRIGHT: // 10, 20, 40, 60, 80, 100, 10, ...
+            ui_set_clock_brightness(s_clock_bright >= 100 ? 10 : s_clock_bright == 10 ? 20 : s_clock_bright + 20);
             settings_rows();
             break;
         case SET_OTA:
@@ -2239,10 +2277,12 @@ static void battery_line(void)
     }
 }
 
-// The clock over the menus once they have sat idle CLOCK_IDLE_MS: HH:MM, grey on black, in
-// a new place each minute so the AMOLED's pixels age alike. Only once SNTP has set the clock.
-#define CLOCK_IDLE_MS 60000
-static lv_obj_t *s_clock, *s_clock_lbl;
+// The screensaver over the menus once they have sat idle SAVER_IDLE_MS, as Settings chooses: the
+// clock, HH:MM, grey on black, in a new place each minute so the AMOLED's pixels age alike (only
+// once SNTP has set the clock); the menus dimmed; or the screen dark. Either way a touch only
+// takes it away.
+#define SAVER_IDLE_MS 60000
+static lv_obj_t *s_clock, *s_clock_lbl; // the screensaver, and the time on it
 
 static void clock_touch(lv_event_t *e)
 {
@@ -2264,9 +2304,10 @@ static void build_clock(void)
     lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void clock_tick(int64_t inactive)
+// The backlight level the screensaver allows (-1: whatever it would be without it)
+static int saver_tick(int64_t inactive)
 {
-    static int shown_min = -1, shown_rot;
+    static int shown_min = -1, shown_rot, shown_saver = -1;
     static int64_t busy_us; // playback counts as use: a stop from the web page doesn't bring the clock at once
     int64_t now_us = esp_timer_get_time();
     if (s_play_busy || tv_playing()) {
@@ -2275,20 +2316,32 @@ static void clock_tick(int64_t inactive)
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
-    bool want = tm.tm_year + 1900 >= 2025 && inactive > CLOCK_IDLE_MS &&
-                now_us - busy_us > CLOCK_IDLE_MS * 1000LL && s_view != VIEW_CAL && !setup_active();
+    bool want = s_saver != UI_SAVER_NONE && (s_saver != UI_SAVER_CLOCK || tm.tm_year + 1900 >= 2025) &&
+                inactive > SAVER_IDLE_MS && now_us - busy_us > SAVER_IDLE_MS * 1000LL && s_view != VIEW_CAL &&
+                !setup_active();
     if (!want) {
         if (!lv_obj_has_flag(s_clock, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
         }
+        shown_min = shown_saver = -1;
+        return -1;
+    }
+    if (s_saver != shown_saver) {
+        shown_saver = s_saver;
         shown_min = -1;
-        return;
+        // dimmed, the menus show through; it still takes the touch that wakes them
+        lv_obj_set_style_bg_opa(s_clock, s_saver == UI_SAVER_DIM ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+        show(s_clock_lbl, s_saver == UI_SAVER_CLOCK);
+        lv_obj_remove_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_saver != UI_SAVER_CLOCK) {
+        return s_saver == UI_SAVER_DIM ? BL_DIM : 0;
     }
     // on the tall AMOLED the menus stay upright when the board turns: the clock turns itself
     int rot = (board_video_rotation() - board_rotation()) & 3;
     int min = tm.tm_hour * 60 + tm.tm_min;
     if (min == shown_min && rot == shown_rot) {
-        return;
+        return s_clock_bright;
     }
     shown_min = min;
     shown_rot = rot;
@@ -2304,7 +2357,7 @@ static void clock_tick(int64_t inactive)
     int cx = vw / 2 + (room_x > 0 ? (int)(esp_random() % room_x) : 0);
     int cy = vh / 2 + (room_y > 0 ? (int)(esp_random() % room_y) : 0);
     lv_obj_set_pos(s_clock_lbl, cx - w / 2, cy - h / 2);
-    lv_obj_remove_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
+    return s_clock_bright;
 }
 
 static void refresh(lv_timer_t *timer)
@@ -2336,12 +2389,17 @@ static void refresh(lv_timer_t *timer)
         off = off && s_screen_off;
         dim = dim && s_dimmed;
     }
-    if (dim != s_dimmed || off != s_screen_off) {
-        s_dimmed = dim;
-        s_screen_off = off;
-        board_backlight(off ? 0 : dim ? BL_DIM : s_bright);
+    s_dimmed = dim;
+    s_screen_off = off;
+    int level = off ? 0 : dim ? BL_DIM : s_bright;
+    int saver = saver_tick(inactive);
+    if (saver >= 0 && saver < level) {
+        level = saver;
     }
-    clock_tick(inactive);
+    if (level != s_level) {
+        s_level = level;
+        board_backlight(level);
+    }
     if (s_back_wanted) {
         s_back_wanted = false;
         go_back();
@@ -2628,8 +2686,7 @@ void ui_start(void)
     lv_obj_center(s_fling_lbl);
     show(s_fling_box, false);
     lv_timer_create(refresh, 100, NULL);
-    refresh(NULL);
-    board_backlight(s_bright);
+    refresh(NULL); // and the backlight on
     lvgl_port_unlock();
     tv_set_touch_handler(on_tv_touch);
     // stack in PSRAM: it only does network I/O
@@ -2657,6 +2714,11 @@ bool ui_touch(const char *gesture, int x, int y)
         if (!lvgl_port_lock(500)) {
             return false;
         }
+        if (!lv_obj_has_flag(s_clock, LV_OBJ_FLAG_HIDDEN)) {
+            clock_touch(NULL); // as a finger's: it only takes the screensaver away
+            lvgl_port_unlock();
+            return true;
+        }
         s_api_touch = true;
         on_gesture(names[i].g, x, y);
         s_api_touch = false;
@@ -2674,6 +2736,7 @@ void ui_back(void)
 void ui_backlight_full(void)
 {
     s_dimmed = s_screen_off = false; // refresh() dims it again once the screen has sat idle long enough
+    s_level = s_bright;
     board_backlight(s_bright);
 }
 

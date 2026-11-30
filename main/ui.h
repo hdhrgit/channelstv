@@ -24,6 +24,15 @@ int ui_dim_seconds(void);
 void ui_set_dim_seconds(int seconds);
 int ui_off_minutes(void);
 void ui_set_off_minutes(int minutes);
+// What the menus give way to after a minute untouched, on USB or battery: the clock, the menus
+// dimmed to 10 %, the screen dark, or nothing. Saved.
+enum { UI_SAVER_CLOCK, UI_SAVER_DIM, UI_SAVER_DARK, UI_SAVER_NONE };
+int ui_saver(void);
+void ui_set_saver(int saver);
+// The backlight while the clock shows (10, 20, 40, 60, 80 or 100 %; never above the backlight's
+// own level or the battery's dimming). Saved.
+int ui_clock_brightness(void);
+void ui_set_clock_brightness(int percent);
 // The power-off countdown while PWR is held: held_ms of 3000 shows "Powering off",
 // 0 hides it. Safe from any task.
 void ui_power_hold(int held_ms);

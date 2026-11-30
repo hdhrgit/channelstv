@@ -233,6 +233,7 @@ static esp_err_t status(httpd_req_t *req)
     cJSON_AddNumberToObject(ram, "free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     cJSON_AddNumberToObject(ram, "largest", heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     cJSON_AddNumberToObject(ram, "lowest", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+    cJSON_AddNumberToObject(root, "backlight", board_backlight_percent()); // now: dimmed, dark or the screensaver's
     cJSON_AddNumberToObject(root, "volume", app_volume());
     cJSON_AddStringToObject(root, "sound", player_state());
     add_touch(root);
@@ -289,6 +290,18 @@ static esp_err_t settings(httpd_req_t *req)
     if (query_str(req, "off", v, sizeof(v))) {
         ui_set_off_minutes(!strcmp(v, "never") ? 0 : atoi(v));
     }
+    static const char *const savers[] = {"clock", "dim", "dark", "none"};
+    if (query_str(req, "saver", v, sizeof(v))) {
+        for (int i = 0; i < 4; i++) {
+            if (!strcmp(v, savers[i])) {
+                ui_set_saver(i);
+            }
+        }
+    }
+    int clock_bright = query_int(req, "clockbright", -1);
+    if (clock_bright >= 0) {
+        ui_set_clock_brightness(clock_bright);
+    }
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "bridge", bridge_override());
     cJSON_AddStringToObject(root, "name", bridge_board_name());
@@ -322,6 +335,8 @@ static esp_err_t settings(httpd_req_t *req)
     } else {
         cJSON_AddStringToObject(root, "off", "never");
     }
+    cJSON_AddStringToObject(root, "saver", savers[ui_saver()]);
+    cJSON_AddNumberToObject(root, "clockbright", ui_clock_brightness());
     return send_json(req, root);
 }
 

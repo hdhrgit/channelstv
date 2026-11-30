@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Settings → Saver (and the web page, `/api/settings?saver=`): after a minute untouched the
+  menus give way to the clock (as before), dim to 10 %, go dark, or stay as they are; on USB as
+  on battery. A touch only wakes them.
+- Settings → Clock (`clockbright=`): the backlight while the clock shows, 10 to 100 %,
+  20 by default; it used to stay at the Backlight level.
+- `/api/status` gives the backlight's level now (`backlight`), and `/api/touch` on the
+  screensaver only takes it away, as a finger does.
+
 ## v0.9.1 (2026-11-30)
 
 - Faster video, and Fill on the AMOLED-2.06 at 24 fps (it was about 20):
