@@ -157,9 +157,12 @@ static void add_memory(cJSON *root)
 {
     cJSON *mem = cJSON_AddArrayToObject(root, "memory");
     char id[64], now[64];
-    uint32_t flash = 0, jedec = 0;
-    esp_flash_get_physical_size(NULL, &flash);
-    esp_flash_read_id(NULL, &jedec);
+    // read from the flash chip once: each read stops the caches, and with them the video, for a moment
+    static uint32_t flash, jedec;
+    if (!jedec) {
+        esp_flash_get_physical_size(NULL, &flash);
+        esp_flash_read_id(NULL, &jedec);
+    }
     const char *maker = "";
     switch (jedec >> 16) {
     case 0xc8: maker = "GigaDevice, "; break;
