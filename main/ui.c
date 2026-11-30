@@ -2513,7 +2513,11 @@ static void build_screen(lv_obj_t *scr)
         s_row[i] = box(scr, PX(4), HEAD_H + i * ROW_H + 1, LCD_W - PX(8), ROW_H - 2, C_PANEL);
         s_row_icon[i] = label(s_row[i], sym(20), C_ACCENT);
         lv_obj_align(s_row_icon[i], LV_ALIGN_LEFT_MID, PX(10), 0);
-        s_row_new[i] = box(s_row[i], PX(31), (ROW_H - 2) / 2 - PX(19), PX(11), PX(11), C_WARN); // on the icon's top right corner
+        // on the icon's top right corner, sized and placed by the icon's own height (22 on the
+        // 1.54): the symbol fonts stop at 28 px while the layout keeps scaling
+        int ih = lv_font_get_line_height(sym(20));
+        s_row_new[i] = box(s_row[i], PX(10) + 21 * ih / 22, (ROW_H - 2) / 2 - 19 * ih / 22, 11 * ih / 22, 11 * ih / 22,
+                           C_WARN);
         lv_obj_set_style_radius(s_row_new[i], LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_border_color(s_row_new[i], lv_color_hex(C_PANEL), 0);
         lv_obj_set_style_border_width(s_row_new[i], 2, 0);
@@ -2656,10 +2660,12 @@ void ui_start(void)
     }
 
     lvgl_port_lock(0);
-    f14 = ttf(PX(14));
-    f18 = ttf(PX(18));
-    f22 = ttf(PX(22));
-    f28 = ttf(PX(28));
+    // text as tall as the rows make room for, as on the 1.54: scaled by the width, a 480 px
+    // panel's six rows cut off half a title
+    f14 = ttf(PR(14));
+    f18 = ttf(PR(18));
+    f22 = ttf(PR(22));
+    f28 = ttf(PR(28));
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
     lv_obj_set_style_text_color(scr, lv_color_hex(C_TEXT), 0);
