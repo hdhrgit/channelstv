@@ -794,11 +794,13 @@ static esp_err_t wifi_outage(httpd_req_t *req)
 #endif
 
 // Images run the flash at 120 MHz in its high performance mode: they need a bootloader that knows
-// that mode (CONFIG_BOOTLOADER_PROJECT_VER 2 or later) and a flash chip IDF 5.4.2 has one for.
+// that mode (CONFIG_BOOTLOADER_PROJECT_VER 2 or later) and a flash chip IDF 5.4.2 has one for, or
+// one that runs at 120 MHz without it: the AMOLED-2.06's 32 MB GigaDevice (0xC84019), which passes
+// the start-up timing tuning there.
 static bool ota_board_ok(void)
 {
     static const uint32_t hpm_ids[] = {0x204017, 0x204018, 0x464016, 0x464017, 0x464018,
-                                       0xC84016, 0xC84017, 0xC84018, 0x5E4016};
+                                       0xC84016, 0xC84017, 0xC84018, 0x5E4016, 0xC84019};
     esp_bootloader_desc_t boot;
     uint32_t id = 0;
     if (esp_ota_get_bootloader_description(NULL, &boot) != ESP_OK ||
