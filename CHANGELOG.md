@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.9.2 (2026-11-30)
 
 - Settings → Saver (and the web page, `/api/settings?saver=`): after a minute untouched the
   menus give way to the clock (as before), dim to 10 %, go dark, or stay as they are; on USB as
