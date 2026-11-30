@@ -205,9 +205,11 @@ static void add_memory(cJSON *root)
              (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10),
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) >> 10));
-    m[n++] = (typeof(m[0])){"SRAM", "code that must be fast, stacks, DMA", 512 << 10, "in the ESP32-S3", inow};
+    char cpu[40];
+    snprintf(cpu, sizeof(cpu), "in the ESP32-S3, %d MHz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ); // the CPU's clock
+    m[n++] = (typeof(m[0])){"SRAM", "code that must be fast, stacks, DMA", 512 << 10, cpu, inow};
     m[n++] = (typeof(m[0])){"RTC RAM", "kept in deep sleep", 16 << 10, "in the ESP32-S3", "-"};
-    m[n++] = (typeof(m[0])){"ROM", "boot loader and library code", 384 << 10, "in the ESP32-S3", "-"};
+    m[n++] = (typeof(m[0])){"ROM", "boot loader and library code", 384 << 10, cpu, "-"};
     for (int i = 0; i < n; i++) {
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "part", m[i].part);
