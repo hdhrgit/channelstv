@@ -4,7 +4,8 @@
 
 - The Waveshare ESP32-S3-Touch-AMOLED-2.16 (480x480, CO5300 and CST9220): the same image runs
   on it, told apart from the AMOLED-2.06 by its touch chip. Its panel's tearing-effect line
-  isn't wired to the ESP32, so its video is written unsynced.
+  isn't wired to the ESP32, so its video is written unsynced. Its three keys work as the
+  1.54's: PWR, KEY3 for VOL+ and BOOT for VOL-.
 - Text on the AMOLEDs is sized to their rows, as on the 1.54, about a fifth smaller than
   before, so the rows show more of a long title.
 - The chips page no longer calls the AMOLEDs' FT3168 touch chip missing when it only sleeps:

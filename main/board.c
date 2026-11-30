@@ -91,6 +91,7 @@
 #define C_TP_RST       GPIO_NUM_40
 #define C_TP_INT       GPIO_NUM_11
 #define C_TP_ADDR      0x5a // CST9220
+#define C_KEY3         GPIO_NUM_18 // the third key, next to PWR and BOOT
 #define EXP_ADDR       0x20 // TCA9554 (V1) / TCAL9534 (V2): panel and touch power and resets
 #define PMU_ADDR       0x34 // AXP2101
 #define RTC_ADDR       0x51 // PCF85063
@@ -898,7 +899,12 @@ static void keys_task(void *arg)
 {
     gpio_num_t pins[3] = {PIN_KEY_POWER, PIN_KEY_UP, PIN_KEY_DOWN};
     int nkeys = 3;
-    if (AMOLED) {
+    if (A216) {
+        // three keys as on the 1.54: PWR (the AXP2101's), KEY3 up, BOOT down
+        pins[0] = GPIO_NUM_NC;
+        pins[1] = C_KEY3;
+        pins[2] = A_KEY_BOOT;
+    } else if (AMOLED) {
         pins[0] = GPIO_NUM_NC; // the AXP2101's
         pins[1] = A_KEY_BOOT;
         nkeys = 2;
@@ -927,7 +933,7 @@ static void keys_task(void *arg)
                 armed[i] = !down;
                 continue;
             }
-            if (AMOLED && i == 1) {
+            if (AMOLED && !A216 && i == 1) {
                 if (down) {
                     if (!held_ms[i] && boot_wait_ms) {
                         boot_second = true;
@@ -990,7 +996,9 @@ void board_keys_start(key_fn fn)
 {
     s_key_fn = fn;
     gpio_config_t in = {
-        .pin_bit_mask = AMOLED ? 1ULL << A_KEY_BOOT : 1ULL << PIN_KEY_POWER | 1ULL << PIN_KEY_UP | 1ULL << PIN_KEY_DOWN,
+        .pin_bit_mask = A216     ? 1ULL << A_KEY_BOOT | 1ULL << C_KEY3
+                        : AMOLED ? 1ULL << A_KEY_BOOT
+                                 : 1ULL << PIN_KEY_POWER | 1ULL << PIN_KEY_UP | 1ULL << PIN_KEY_DOWN,
         .mode = GPIO_MODE_INPUT,
         .pull_up_en = 1,
     };

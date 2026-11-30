@@ -24,7 +24,7 @@ board** says which one it found.
 | Touch | CST816 | CST816 (V2); FT3168 (V1, untested) | FT3168 | CST9220 |
 | Picture asked of the bridge | the `esp32` profile's (240 wide), 24 fps | the screen's size, fitted by the bridge (`fit=width` or `fit=height`); 24, 20 or 15 fps | as on the AMOLED-1.8 | as on the AMOLED-1.8 |
 | Rows a page | 4 | 6, and a heading as tall as a row | as on the AMOLED-1.8 | as on the AMOLED-1.8 |
-| Keys | PWR, VOL+, VOL- | PWR and BOOT (see [Using it](#using-it)) | as on the AMOLED-1.8 | as on the AMOLED-1.8 |
+| Keys | PWR, VOL+, VOL- | PWR and BOOT (see [Using it](#using-it)) | as on the AMOLED-1.8 | PWR, KEY3 (VOL+), BOOT (VOL-) |
 | Battery | through a latch and the ADC | the AXP2101 power chip | the AXP2101 power chip | the AXP2101 power chip |
 | Turning the board | the whole screen turns | the menus stay upright; video turns, sideways across the panel's height | as on the AMOLED-1.8 | the whole screen turns |
 
@@ -171,7 +171,9 @@ The setup page then offers **Back to <network>** for the one just forgotten.
 - **Keys:** PWR stops playback, or goes back a folder. Hold PWR for 3 s to power off on battery.
   VOL+ and VOL- change the volume. On the AMOLED-1.8: PWR (the lower key) does the same and
   switches the board on. BOOT (the upper key): a tap mutes or unmutes; held, it turns the volume
-  down 5 % at a time; tapped and then held, up. Any change of volume unmutes.
+  down 5 % at a time; tapped and then held, up. Any change of volume unmutes. On the
+  AMOLED-2.16, with three keys, they work as on the 1.54: PWR as PWR (and it switches the board
+  on), KEY3 as VOL+, BOOT as VOL-.
 - **Clock:** once the board has the time (SNTP, see [Web page and API](#web-page-and-api)), menus
   left untouched for a minute give way to the time, HH:MM, grey on black and in a new place each
   minute, turned with the board, with the backlight at Settings → Clock (10 to 100 %, default 20;
