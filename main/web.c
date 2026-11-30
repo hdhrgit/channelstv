@@ -211,10 +211,10 @@ static void add_memory(cJSON *root)
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) >> 10));
     char cpu[40];
-    snprintf(cpu, sizeof(cpu), "in the ESP32-S3, %d MHz, %d MB/s", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+    snprintf(cpu, sizeof(cpu), "ESP32-S3, %d MHz, %d MB/s", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
              CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 4); // the CPU's clock
     m[n++] = (typeof(m[0])){"SRAM", 512 << 10, cpu, inow};
-    m[n++] = (typeof(m[0])){"RTC RAM", 16 << 10, "in the ESP32-S3", "-"};
+    m[n++] = (typeof(m[0])){"RTC RAM", 16 << 10, "ESP32-S3", "-"};
     m[n++] = (typeof(m[0])){"ROM", 384 << 10, cpu, "-"};
     for (int i = 0; i < n; i++) {
         cJSON *o = cJSON_CreateObject();
