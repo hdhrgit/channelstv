@@ -547,9 +547,22 @@ static esp_err_t perf_hashes(httpd_req_t *req)
 // What the screen shows, as a 24-bit BMP: the current frame while something plays (the draw
 // task hands over a copy of the next one it draws) or the overlay over it, otherwise the LVGL screen with the top layer
 // ("Tuning", toasts) blended over it.
+// One RGB565 pixel (the panel's byte order) into a BGR BMP row
+static inline void bmp_px(uint8_t *o, uint16_t c)
+{
+    c = c >> 8 | c << 8; // the panel's byte order back to RGB565
+    o[0] = (c & 0x1f) << 3;
+    o[1] = (c >> 5 & 0x3f) << 2;
+    o[2] = (c >> 11) << 3;
+}
+
 static esp_err_t screen(httpd_req_t *req)
 {
-    int row = (LCD_W * 3 + 3) & ~3, size = 54 + row * LCD_H; // BMP rows are padded to 4 bytes (410 x 3 is not)
+    // as it is seen: video turned sideways on a tall panel (and the controls over it) comes out turned with it
+    int vrot = board_video_rotation() & 3;
+    bool side = (vrot & 1) && LCD_W != LCD_H && (tv_playing() || tv_overlay_shown());
+    int sw = side ? LCD_H : LCD_W, sh = side ? LCD_W : LCD_H;
+    int row = (sw * 3 + 3) & ~3, size = 54 + row * sh; // BMP rows are padded to 4 bytes (410 x 3 is not)
     uint8_t *bmp = heap_caps_calloc(1, size, MALLOC_CAP_SPIRAM);
     if (!bmp) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "memory");
@@ -558,44 +571,42 @@ static esp_err_t screen(httpd_req_t *req)
     int w, h;
     const uint16_t *ov = tv_overlay_shown();
     const uint8_t *yuv = ov ? NULL : tv_capture(&w, &h, 500);
-    if (ov) { // the playback controls, the details or a seek over the picture
-        for (int y = 0; y < LCD_H; y++) {
-            uint8_t *o = px + (LCD_H - 1 - y) * row;
-            for (int x = 0; x < LCD_W; x++, o += 3) {
-                uint16_t c = ov[y * LCD_W + x];
-                c = c >> 8 | c << 8;
-                o[0] = (c & 0x1f) << 3;
-                o[1] = (c >> 5 & 0x3f) << 2;
-                o[2] = (c >> 11) << 3;
+    if (ov) { // the playback controls, the details or a seek over the picture, in the panel's own order
+        for (int y = 0; y < sh; y++) {
+            uint8_t *o = px + (sh - 1 - y) * row;
+            for (int x = 0; x < sw; x++, o += 3) {
+                // seen sideways, (x, y) is panel row sw - 1 - x, column y (rot 1), or row x, column sh - 1 - y (rot 3)
+                int pr = !side ? y : vrot == 1 ? sw - 1 - x : x, pc = !side ? x : vrot == 1 ? y : sh - 1 - y;
+                bmp_px(o, ov[pr * LCD_W + pc]);
             }
         }
     } else if (yuv) {
-        // two of the frame's rows at a time, upright; a frame bigger than the panel (made for it sideways, 448
-        // wide at 1x) shows its middle
+        // two of the frame's rows at a time; sideways across the screen's width as drawn, stretched to it; else
+        // upright, and a frame bigger than the panel (made for it sideways) shows its middle
         uint16_t *line = heap_caps_malloc(w * 2 * sizeof(uint16_t), MALLOC_CAP_SPIRAM);
         if (!line) {
             heap_caps_free(bmp);
             return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "memory");
         }
-        int x0 = (LCD_W - w) / 2, y0 = (LCD_H - h) / 2;
-        int xa = x0 < 0 ? -x0 : 0, xb = x0 + w > LCD_W ? LCD_W - x0 : w;
+        int dw = side ? sw : w, dh = side ? (sw * h / w) & ~1 : h;
+        dh = dh > sh ? sh : dh;
+        int x0 = (sw - dw) / 2, y0 = (sh - dh) / 2;
+        int xa = x0 < 0 ? -x0 : 0, xb = x0 + dw > sw ? sw - x0 : dw;
         const uint8_t *pu = yuv + w * h, *pv = pu + (w / 2) * (h / 2);
-        for (int y = 0; y < h; y += 2) {
-            int n = h - y < 2 ? h - y : 2;
-            h264_i420_rows_to_rgb565be(yuv + y * w, pu + y / 2 * (w / 2), pv + y / 2 * (w / 2), w, w, n, line);
-            for (int k = 0; k < n; k++) {
-                int py = y0 + y + k;
-                if (py < 0 || py >= LCD_H) {
-                    continue;
-                }
-                uint8_t *o = px + (LCD_H - 1 - py) * row + (x0 + xa) * 3;
-                for (int x = xa; x < xb; x++, o += 3) {
-                    uint16_t c = line[k * w + x];
-                    c = c >> 8 | c << 8; // the panel's byte order back to RGB565
-                    o[0] = (c & 0x1f) << 3;
-                    o[1] = (c >> 5 & 0x3f) << 2;
-                    o[2] = (c >> 11) << 3;
-                }
+        for (int dy = 0, last = -2; dy < dh; dy++) {
+            int y = dy * h / dh & ~1, k = dy * h / dh - y; // the source row, in its pair
+            if (y != last) {
+                int n = h - y < 2 ? h - y : 2;
+                h264_i420_rows_to_rgb565be(yuv + y * w, pu + y / 2 * (w / 2), pv + y / 2 * (w / 2), w, w, n, line);
+                last = y;
+            }
+            int py = y0 + dy;
+            if (py < 0 || py >= sh) {
+                continue;
+            }
+            uint8_t *o = px + (sh - 1 - py) * row + (x0 + xa) * 3;
+            for (int x = xa; x < xb; x++, o += 3) {
+                bmp_px(o, line[k * w + x * w / dw]);
             }
         }
         heap_caps_free(line);
@@ -612,11 +623,11 @@ static esp_err_t screen(httpd_req_t *req)
         lv_draw_buf_t *base = lv_snapshot_take(lv_screen_active(), LV_COLOR_FORMAT_RGB888);
         lv_draw_buf_t *top = lv_snapshot_take(lv_layer_top(), LV_COLOR_FORMAT_ARGB8888);
         lvgl_port_unlock();
-        for (int y = 0; base && y < LCD_H && y < base->header.h; y++) {
+        for (int y = 0; base && y < sh && y < base->header.h; y++) {
             const uint8_t *b = base->data + y * base->header.stride;
             const uint8_t *t = top && y < top->header.h ? top->data + y * top->header.stride : NULL;
-            uint8_t *o = px + (LCD_H - 1 - y) * row;
-            for (int x = 0; x < LCD_W && x < base->header.w; x++) {
+            uint8_t *o = px + (sh - 1 - y) * row;
+            for (int x = 0; x < sw && x < base->header.w; x++) {
                 int a = t && x < top->header.w ? t[x * 4 + 3] : 0;
                 for (int c = 0; c < 3; c++) {
                     o[x * 3 + c] = (b[x * 3 + c] * (255 - a) + (a ? t[x * 4 + c] * a : 0)) / 255;
@@ -632,7 +643,7 @@ static esp_err_t screen(httpd_req_t *req)
     }
     bmp[0] = 'B';
     bmp[1] = 'M';
-    uint32_t fields[] = {size, 0, 54, 40, LCD_W, LCD_H};
+    uint32_t fields[] = {size, 0, 54, 40, (uint32_t)sw, (uint32_t)sh};
     memcpy(bmp + 2, fields, sizeof(fields));
     bmp[26] = 1;
     bmp[28] = 24;
