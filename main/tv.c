@@ -1094,7 +1094,7 @@ static void tv_video_task(void *arg)
     RAM_AT(1);
     uint8_t *au = heap_caps_malloc(MAX_FRAME_BYTES + AU_HEAD, MALLOC_CAP_SPIRAM);
     for (int i = 0; i < NUM_FB; i++) {
-        // + 64: the PIE quarter turn reads a few bytes past a 4-column tail at the picture's edge
+        // + 64: the PIE quarter turn reads up to 31 bytes past a row's first column
         s_fb[i] = heap_caps_aligned_calloc(64, 1, LCD_W * LCD_H * 3 / 2 + 64, MALLOC_CAP_SPIRAM);
     }
     s_free_q = xQueueCreate(NUM_FB, sizeof(int));

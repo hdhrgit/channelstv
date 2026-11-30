@@ -13,8 +13,9 @@
  * before the next row's, so a strip reads every line it needs once. The two
  * pixels of a column in rows y and y + 1 are next to each other in the turned strip, so each goes out as one 32-bit
  * word: rot 1 (ky +1) row y in the low half, rot 3 (ky -1) row y + 1.
- * Reads 8 luma bytes of each row and 4 chroma bytes of each plane's row per 8 columns, so up to 4 and 2 past a 4-column
- * tail: the frame buffers have room for that after their last plane.
+ * Reads 8 luma bytes of each row and 4 chroma bytes of each plane's row per 8 columns, through the 16-byte blocks
+ * around them, so any row stride works (the AMOLED-2.06's 502 too): up to 31 bytes past a row's first column, and
+ * from the 16-aligned address below it. The frame buffers are 64-aligned with room after their last plane.
  */
     .text
     .literal_position
@@ -34,13 +35,17 @@
     .set J_TMP,    40    /* 16 bytes, 16-aligned: row 0's pixels while row 1 is worked out */
     .set J_SWAP,   44    /* 0: rot 1, row 0 in the low half; 1: rot 3, row 1 in the low half */
 
+/* the 16 bytes at a2, wherever it points, into \q; uses \t, a2 */
+.macro LDU q, t
+    ee.ld.128.usar.ip \q, a2, 16
+    ee.vld.128.ip \t, a2, 0
+    ee.src.q \q, \q, \t
+.endm
+
 /* one row's 8 pixels into q1 (compact, panel byte order); in: a2 = its luma; q3 rv, q4 g, q5 bu; a14 at the row
- * constants. Uses q0 q1 q2 q6 q7, a15. Leaves SAR 8. */
+ * constants. Uses q0 q1 q2 q6 q7, a2. Leaves SAR 8. */
 .macro ROW
-    l32i    a15, a2, 0
-    l32i    a2, a2, 4
-    ee.movi.32.q q0, a15, 0
-    ee.movi.32.q q0, a2, 1
+    LDU     q0, q1                 /* 8 luma in the low half */
     ee.zero.q q1
     ee.vzip.8 q0, q1               /* q0: 8 luma as s16 */
     ee.vld.128.ip q1, a14, 16      /* 16 */
@@ -129,17 +134,14 @@ yuv_pie_turned:
     l32i    a13, a2, J_TMP
     blti    a8, 4, 9f
 1:
-    /* chroma: 4 u and 4 v (2-aligned), each doubled, as s16 lanes */
+    /* chroma: 4 u and 4 v, each doubled, as s16 lanes */
     mov     a14, a12
-    l16ui   a15, a4, 0
-    l16ui   a2, a4, 2
-    slli    a2, a2, 16
-    or      a15, a15, a2
-    ee.movi.32.q q0, a15, 0
-    l16ui   a15, a5, 0
-    l16ui   a2, a5, 2
-    slli    a2, a2, 16
-    or      a15, a15, a2
+    mov     a2, a4
+    LDU     q0, q1
+    ee.movi.32.a q0, a15, 0
+    mov     a2, a5
+    LDU     q2, q1                 /* (q0's lane 0 keeps the u) */
+    ee.movi.32.a q2, a15, 0
     ee.movi.32.q q0, a15, 1
     ee.orq  q1, q0, q0
     ee.vzip.8 q0, q1               /* q0: u0 u0 u1 u1 .. u3 u3 v0 v0 .. v3 v3 */

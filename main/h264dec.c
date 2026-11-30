@@ -181,7 +181,7 @@ void h264_i420_turned_to_rgb565be(const uint8_t *py, const uint8_t *pu, const ui
     int x = t.x0;
     // a quarter turn either way with the colours as encoded: PIE, 8 columns at a time (4 for a tail), each
     // pixel pair of a column one aligned word
-    if ((rot & 1) && s_sat == 100 && s_contrast == 100 && !(t.x0 & 3) && !(w & 7) && !(h & 1) && !((uintptr_t)out & 3)) {
+    if ((rot & 1) && s_sat == 100 && s_contrast == 100 && !(t.x0 & 1) && !(w & 1) && !(h & 1) && !((uintptr_t)out & 3)) {
         int ky = t.ky; // +1 (rot 1) or -1 (rot 3)
         int cols = (t.x1 - x) & ~3;
         yuv_pie_job_t j = {
@@ -202,13 +202,13 @@ void h264_i420_turned_to_rgb565be(const uint8_t *py, const uint8_t *pu, const ui
 }
 
 // Source columns [xa, xb) and rows [ya, yb) (all even) to out, pixel (x, y) at out + k0 + kx x + ky y with ky +1 or
-// -1: the PIE code for columns from a multiple of 4 in steps of 4, the tables for the rest
+// -1: the PIE code in steps of 4 columns, the tables for the rest
 static void block_turned(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int xa, int xb, int ya, int yb,
                          uint16_t *out, int k0, int kx, int ky)
 {
     board_turn_t t = {.kx = kx, .ky = ky, .k0 = k0, .x0 = xa, .x1 = xb, .y0 = ya, .y1 = yb};
     int x = xa;
-    if (s_sat == 100 && s_contrast == 100 && !(xa & 3) && !(w & 7) && !((uintptr_t)out & 3)) {
+    if (s_sat == 100 && s_contrast == 100 && !(xa & 1) && !(w & 1) && !((uintptr_t)out & 3)) {
         int cols = (xb - xa) & ~3;
         yuv_pie_job_t j = {
             .w = w, .kx = 2 * kx, .step = 16 * kx, .cols = cols, .k = &s_pie_k[0][0], .tmp = s_pie_tmp, .swap = ky < 0,
