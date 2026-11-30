@@ -176,10 +176,15 @@ static void add_memory(cJSON *root)
 #endif
 #if CONFIG_ESPTOOLPY_FLASHMODE_QIO
     const char *flash_mode = "QIO";
+    const int flash_bits = 4;
 #else
     const char *flash_mode = "DIO";
+    const int flash_bits = 2;
 #endif
-    snprintf(id, sizeof(id), "%sID %06lx, %s %d MHz", maker, (unsigned long)jedec, flash_mode, flash_mhz);
+    // peak bandwidths: 4 (QIO) or 2 (DIO) bits a clock from the flash; 16 bits a clock (8 lines, both
+    // edges) from octal PSRAM, 8 from quad; 32 bits a clock from the SRAM and ROM
+    snprintf(id, sizeof(id), "%sID %06lx, %s %d MHz, %d MB/s", maker, (unsigned long)jedec, flash_mode, flash_mhz,
+             flash_mhz * flash_bits / 8);
     const esp_partition_t *run = esp_ota_get_running_partition();
     snprintf(now, sizeof(now), "running from %s", run ? run->label : "?");
     struct {
@@ -192,9 +197,9 @@ static void add_memory(cJSON *root)
     char pid[48] = "", pnow[64] = "";
     if (esp_psram_get_size()) {
 #if CONFIG_SPIRAM_MODE_OCT
-        snprintf(pid, sizeof(pid), "octal, %d MHz", CONFIG_SPIRAM_SPEED);
+        snprintf(pid, sizeof(pid), "octal, %d MHz, %d MB/s", CONFIG_SPIRAM_SPEED, CONFIG_SPIRAM_SPEED * 2);
 #else
-        snprintf(pid, sizeof(pid), "quad, %d MHz", CONFIG_SPIRAM_SPEED);
+        snprintf(pid, sizeof(pid), "quad, %d MHz, %d MB/s", CONFIG_SPIRAM_SPEED, CONFIG_SPIRAM_SPEED);
 #endif
         snprintf(pnow, sizeof(pnow), "%u KB free, largest %u KB", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >> 10),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >> 10));
@@ -206,7 +211,8 @@ static void add_memory(cJSON *root)
              (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10),
              (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) >> 10));
     char cpu[40];
-    snprintf(cpu, sizeof(cpu), "in the ESP32-S3, %d MHz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ); // the CPU's clock
+    snprintf(cpu, sizeof(cpu), "in the ESP32-S3, %d MHz, %d MB/s", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
+             CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 4); // the CPU's clock
     m[n++] = (typeof(m[0])){"SRAM", "code that must be fast, stacks, DMA", 512 << 10, cpu, inow};
     m[n++] = (typeof(m[0])){"RTC RAM", "kept in deep sleep", 16 << 10, "in the ESP32-S3", "-"};
     m[n++] = (typeof(m[0])){"ROM", "boot loader and library code", 384 << 10, cpu, "-"};

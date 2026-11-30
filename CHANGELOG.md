@@ -9,9 +9,9 @@
 - The AMOLEDs' real-time clock (PCF85063) is set from NTP, and at boot the clock starts from
   it when it holds a time (a warm boot, or a battery on the clock), until NTP answers. The
   chips page shows its time, or "-" while it was never set.
-- The chips page lists the memories in a section of their own: flash (maker, ID, mode and
-  speed, the partition running), PSRAM (mode and speed), SRAM and ROM (at the CPU's clock), RTC RAM, and the flash's
-  partitions; `/api/chips` gives them as `memory` and `partitions`.
+- The chips page lists the memories in a section of their own: flash (maker, ID, mode),
+  PSRAM, SRAM, RTC RAM and ROM, with their clocks and peak bandwidths, what is free now, and
+  the flash's partitions; `/api/chips` gives them as `memory` and `partitions`.
 - The chips page shows the board's version after its name (V1 or V2 on the AMOLED-1.8)
   instead of a Version row that said "only one" on the other boards.
 
