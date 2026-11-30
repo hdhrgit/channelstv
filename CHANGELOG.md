@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The chips page no longer calls the AMOLEDs' FT3168 touch chip missing when it only sleeps:
+  it stops answering I2C some seconds after the last touch, so the page says it answered
+  before and is asleep until touched.
+
 ## v0.9.2 (2026-11-30)
 
 - Settings → Saver (and the web page, `/api/settings?saver=`): after a minute untouched the

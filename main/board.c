@@ -100,6 +100,10 @@ static esp_lcd_panel_io_handle_t s_lcd_io;
 static int s_lcd_gap; // esp_lcd_panel_set_gap's x
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_touch_handle_t s_touch;
+// The touch chip's ID as last read (0 just after its reset), -1 if it never answered: the FT3168
+// stops answering I2C some seconds after the last touch (its monitor mode), so a probe can miss it.
+static int s_touch_id = -1;
+static int peek(uint8_t addr, uint8_t reg);
 static temperature_sensor_handle_t s_temp;
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
@@ -587,6 +591,7 @@ static void amoled_lcd_init(bool v2)
         ESP_LOGE(TAG, "touch failed");
         s_touch = NULL;
     }
+    s_touch_id = peek(v2 ? 0x15 : 0x38, v2 ? 0xa7 : 0xa3);
 }
 
 static void lcd_init(void)
@@ -1231,8 +1236,17 @@ void board_chips_json(char *buf, size_t len)
         }
         pos = chip(buf, len, pos, "TE", "panel's refresh signal (tearing effect)", -1, id, te_n > 0);
         int t = peek(v2 ? 0x15 : 0x38, v2 ? 0xa7 : 0xa3);
-        snprintf(id, sizeof(id), t >= 0 ? "chip ID 0x%02x" : "no answer", t);
-        pos = chip(buf, len, pos, v2 ? "CST816" : "FT3168", "touch", v2 ? 0x15 : 0x38, id, t >= 0);
+        if (t >= 0) {
+            s_touch_id = t;
+            snprintf(id, sizeof(id), "chip ID 0x%02x", t);
+        } else if (s_touch_id > 0) {
+            snprintf(id, sizeof(id), "chip ID 0x%02x, asleep until touched", s_touch_id);
+        } else if (s_touch_id == 0) {
+            snprintf(id, sizeof(id), "answered at start, asleep until touched");
+        } else {
+            snprintf(id, sizeof(id), "no answer");
+        }
+        pos = chip(buf, len, pos, v2 ? "CST816" : "FT3168", "touch", v2 ? 0x15 : 0x38, id, t >= 0 || s_touch_id >= 0);
         int p = peek(PMU_ADDR, 0x03);
         snprintf(id, sizeof(id), p >= 0 ? "IC type 0x%02x" : "no answer", p);
         pos = chip(buf, len, pos, "AXP2101", "power, battery charger, PWR key", PMU_ADDR, id, p == 0x4a);
