@@ -13,26 +13,19 @@
 #include "sdkconfig.h"
 #if CONFIG_CHANNELSTV_DEC_VIDEOJET
 #include "videojet.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #else
 #include "esp_h264_dec_sw.h"
 #endif
 
 struct h264dec {
 #if CONFIG_CHANNELSTV_DEC_VIDEOJET
-    vj_decoder_t *dec;
-    // the copy of the latest frame into its output buffer, done by a task on core 1 while core 0
-    // decodes the next frame (hold mode keeps the frame unchanged until then)
-    TaskHandle_t copier;
-    vj_frame_t job;
-    uint8_t *job_out;
-    int job_w, job_h;
-    volatile bool quit;
+    vj_decoder_t *dec; // its frames stay where it decoded them, kept by hold
 #else
     esp_h264_dec_handle_t dec;
-#endif
     int coded_w, coded_h;
+    int n, next;     // the frames are copied into out[next], in turn
+    uint8_t *out[];  // n of them, compact I420
+#endif
 };
 
 // Per-sample contributions and the 5/6/5 bits of a clamped channel value, already in place
@@ -149,15 +142,15 @@ void h264_i420_rows_to_rgb565be(const uint8_t *py, const uint8_t *pu, const uint
     }
 }
 
-// Columns [x0, x1) of a turned strip, the table way
-static void turned_c(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, board_turn_t t, int x0, int x1,
+// Columns [x0, x1) of a turned strip, the table way (luma stride ys, chroma ys / 2)
+static void turned_c(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int ys, board_turn_t t, int x0, int x1,
                      uint16_t *out)
 {
     t.x0 = x0;
     t.x1 = x1;
     for (int y = t.y0; y < t.y1; y += 2) {
-        const uint8_t *y0 = py + y * w, *y1 = y0 + w;
-        const uint8_t *u = pu + (y / 2) * (w / 2), *v = pv + (y / 2) * (w / 2);
+        const uint8_t *y0 = py + y * ys, *y1 = y0 + ys;
+        const uint8_t *u = pu + (y / 2) * (ys / 2), *v = pv + (y / 2) * (ys / 2);
         uint16_t *o = out + t.k0 + t.ky * y;
         for (int x = t.x0; x < t.x1; x += 2) {
             int r = s_rv[v[x / 2]] + CLAMP_OFF, g = s_gu[u[x / 2]] + s_gv[v[x / 2]] + CLAMP_OFF, b = s_bu[u[x / 2]] + CLAMP_OFF;
@@ -174,56 +167,56 @@ static void turned_c(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, in
     }
 }
 
-void h264_i420_turned_to_rgb565be(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int h, int rot,
+void h264_i420_turned_to_rgb565be(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int ys, int w, int h, int rot,
                                   int first, int lines, uint16_t *out)
 {
     board_turn_t t = board_turn(w, h, rot, first, lines);
     int x = t.x0;
     // a quarter turn either way with the colours as encoded: PIE, 8 columns at a time (4 for a tail), each
     // pixel pair of a column one aligned word
-    if ((rot & 1) && s_sat == 100 && s_contrast == 100 && !(t.x0 & 1) && !(w & 1) && !(h & 1) && !((uintptr_t)out & 3)) {
+    if ((rot & 1) && s_sat == 100 && s_contrast == 100 && !(t.x0 & 1) && !(w & 1) && !(ys & 1) && !(h & 1) && !((uintptr_t)out & 3)) {
         int ky = t.ky; // +1 (rot 1) or -1 (rot 3)
         int cols = (t.x1 - x) & ~3;
         yuv_pie_job_t j = {
-            .w = w, .kx = 2 * t.kx, .step = 16 * t.kx, .cols = cols, .k = &s_pie_k[0][0], .tmp = s_pie_tmp, .swap = ky < 0,
+            .w = ys, .kx = 2 * t.kx, .step = 16 * t.kx, .cols = cols, .k = &s_pie_k[0][0], .tmp = s_pie_tmp, .swap = ky < 0,
         };
         for (int y = t.y0; y < t.y1; y += 2) {
-            j.y = py + y * w + x;
-            j.u = pu + (y / 2) * (w / 2) + x / 2;
-            j.v = pv + (y / 2) * (w / 2) + x / 2;
+            j.y = py + y * ys + x;
+            j.u = pu + (y / 2) * (ys / 2) + x / 2;
+            j.v = pv + (y / 2) * (ys / 2) + x / 2;
             j.o = out + t.k0 + t.kx * x + ky * y + (ky < 0 ? -1 : 0);
             yuv_pie_turned(&j);
         }
         x += cols;
     }
     if (x < t.x1) {
-        turned_c(py, pu, pv, w, t, x, t.x1, out);
+        turned_c(py, pu, pv, ys, t, x, t.x1, out);
     }
 }
 
-// Source columns [xa, xb) and rows [ya, yb) (all even) to out, pixel (x, y) at out + k0 + kx x + ky y with ky +1 or
-// -1: the PIE code in steps of 4 columns, the tables for the rest
-static void block_turned(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int xa, int xb, int ya, int yb,
+// Source columns [xa, xb) and rows [ya, yb) (all even; luma stride ys) to out, pixel (x, y) at out + k0 + kx x + ky y
+// with ky +1 or -1: the PIE code in steps of 4 columns, the tables for the rest
+static void block_turned(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int ys, int xa, int xb, int ya, int yb,
                          uint16_t *out, int k0, int kx, int ky)
 {
     board_turn_t t = {.kx = kx, .ky = ky, .k0 = k0, .x0 = xa, .x1 = xb, .y0 = ya, .y1 = yb};
     int x = xa;
-    if (s_sat == 100 && s_contrast == 100 && !(xa & 1) && !(w & 1) && !((uintptr_t)out & 3)) {
+    if (s_sat == 100 && s_contrast == 100 && !(xa & 1) && !(ys & 1) && !((uintptr_t)out & 3)) {
         int cols = (xb - xa) & ~3;
         yuv_pie_job_t j = {
-            .w = w, .kx = 2 * kx, .step = 16 * kx, .cols = cols, .k = &s_pie_k[0][0], .tmp = s_pie_tmp, .swap = ky < 0,
+            .w = ys, .kx = 2 * kx, .step = 16 * kx, .cols = cols, .k = &s_pie_k[0][0], .tmp = s_pie_tmp, .swap = ky < 0,
         };
         for (int y = ya; y < yb && cols; y += 2) {
-            j.y = py + y * w + xa;
-            j.u = pu + (y / 2) * (w / 2) + xa / 2;
-            j.v = pv + (y / 2) * (w / 2) + xa / 2;
+            j.y = py + y * ys + xa;
+            j.u = pu + (y / 2) * (ys / 2) + xa / 2;
+            j.v = pv + (y / 2) * (ys / 2) + xa / 2;
             j.o = out + k0 + kx * xa + ky * y + (ky < 0 ? -1 : 0);
             yuv_pie_turned(&j);
         }
         x += cols;
     }
     if (x < xb) {
-        turned_c(py, pu, pv, w, t, x, xb, out);
+        turned_c(py, pu, pv, ys, t, x, xb, out);
     }
 }
 
@@ -265,17 +258,17 @@ int h264_sideways_tile_cols(int w, int h, int W, int H, int rn, int room)
     return 2;
 }
 
-void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int h, int W, int H, int rot,
-                             int r0, int rn, int c0, int cn, uint16_t *out, int stride, int room)
+void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int ys, int w, int h, int W, int H,
+                             int rot, int r0, int rn, int c0, int cn, uint16_t *out, int stride, int room)
 {
     if (W == w && H == h) {
         // 1:1: the tile's source block straight in, turned
         if (rot == 1) {
             int xa = w - r0 - rn, ya = c0; // panel (r, c) shows (w - 1 - r, c)
-            block_turned(py, pu, pv, w, xa, xa + rn, ya, ya + cn, out, (xa + rn - 1) * stride - ya, -stride, 1);
+            block_turned(py, pu, pv, ys, xa, xa + rn, ya, ya + cn, out, (xa + rn - 1) * stride - ya, -stride, 1);
         } else {
             int xa = r0, yb = h - c0; // panel (r, c) shows (r, h - 1 - c)
-            block_turned(py, pu, pv, w, xa, xa + rn, yb - cn, yb, out, -xa * stride + yb - 1, stride, -1);
+            block_turned(py, pu, pv, ys, xa, xa + rn, yb - cn, yb, out, -xa * stride + yb - 1, stride, -1);
         }
         return;
     }
@@ -293,7 +286,7 @@ void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t
         return; // h264_sideways_tile_cols leaves room for it
     }
     // the block turned once (rot 1): source column x at blk + (xb - 1 - x) * bh, its rows in order
-    block_turned(py, pu, pv, w, xa, xb, ya, yb, blk, (xb - 1) * bh - ya, -bh, 1);
+    block_turned(py, pu, pv, ys, xa, xb, ya, yb, blk, (xb - 1) * bh - ya, -bh, 1);
 #if CONFIG_CHANNELSTV_STAGE_TIMING
     int64_t t0 = esp_timer_get_time();
 #endif
@@ -366,7 +359,7 @@ int h264_convcheck(char *buf, size_t len, int w, int h, int W, int H, int rot)
         int cn = h264_sideways_tile_cols(w, h, W, H, lines, room);
         for (int c0 = 0; c0 < H; c0 += cn) {
             int n = H - c0 < cn ? H - c0 : cn;
-            h264_i420_sideways_tile(f, pu, pv, w, h, W, H, rot, row, lines, c0, n, strip, n, room - lines * n);
+            h264_i420_sideways_tile(f, pu, pv, w, w, h, W, H, rot, row, lines, c0, n, strip, n, room - lines * n);
             for (int i = 0; i < lines; i++) {
                 memcpy(b + (row + i) * H + c0, strip + i * n, n * 2);
             }
@@ -408,55 +401,7 @@ void h264dec_init(void)
 }
 
 #if CONFIG_CHANNELSTV_DEC_VIDEOJET
-// The output being copied into (NULL when done) and who waits for it: one decoder at a time
-static uint8_t *volatile s_pending;
-static TaskHandle_t volatile s_waiter;
-
-// The visible w x h of f as compact I420 (stride w), from the top left
-static void frame_copy(const vj_frame_t *f, uint8_t *out, int w, int h)
-{
-    uint8_t *ou = out + w * h, *ov = ou + (w / 2) * (h / 2);
-    for (int y = 0; y < h; y++) {
-        memcpy(out + y * w, f->y + y * f->y_stride, w);
-    }
-    for (int y = 0; y < h / 2; y++) {
-        memcpy(ou + y * (w / 2), f->u + y * f->uv_stride, w / 2);
-        memcpy(ov + y * (w / 2), f->v + y * f->uv_stride, w / 2);
-    }
-}
-
-static void copier_task(void *arg)
-{
-    h264dec_t *d = arg;
-    while (true) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        if (d->quit) {
-            break;
-        }
-        frame_copy(&d->job, d->job_out, d->job_w, d->job_h);
-        s_pending = NULL;
-        TaskHandle_t w = s_waiter;
-        if (w) {
-            xTaskNotifyGive(w);
-        }
-    }
-    d->copier = NULL;
-    vTaskDeleteWithCaps(NULL);
-}
-
-// Waits for the copy into out (any copy with out NULL) to be done
-static void copy_wait(const uint8_t *out)
-{
-    while (s_pending && (!out || s_pending == out)) {
-        s_waiter = xTaskGetCurrentTaskHandle();
-        if (s_pending && (!out || s_pending == out)) {
-            ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
-        }
-        s_waiter = NULL;
-    }
-}
-
-h264dec_t *h264dec_open(void)
+h264dec_t *h264dec_open(int queue)
 {
     tables_init();
     h264dec_t *d = calloc(1, sizeof(*d));
@@ -464,12 +409,12 @@ h264dec_t *h264dec_open(void)
         free(d);
         return NULL;
     }
-    // below the drawer (10) and the sound (9), above the decoder (7), on either core: on core 1 alone it took a
-    // quarter of it at 448x368 24 fps, which the drawing needs; stack in PSRAM, it only calls memcpy
-    if (d && vj_decoder_set_hold(d->dec, true) &&
-        xTaskCreatePinnedToCoreWithCaps(copier_task, "fcopy", 2048, d, 8, &d->copier, tskNO_AFFINITY,
-                                        MALLOC_CAP_SPIRAM) != pdPASS) {
-        d->copier = NULL;
+    // a frame the caller has yet to give back is one of the last queue: it was out before the call for the queue-th
+    // after it, which waits for its buffer
+    if (d && !vj_decoder_set_hold_frames(d->dec, queue - 1)) {
+        vj_decoder_destroy(d->dec);
+        free(d);
+        return NULL;
     }
     return d;
 }
@@ -477,30 +422,17 @@ h264dec_t *h264dec_open(void)
 void h264dec_close(h264dec_t *d)
 {
     if (d) {
-        copy_wait(NULL);
-        if (d->copier) {
-            d->quit = true;
-            xTaskNotifyGive(d->copier);
-            while (d->copier) {
-                vTaskDelay(1);
-            }
-        }
         vj_decoder_destroy(d->dec);
         free(d);
     }
 }
 
-void h264dec_ready(const uint8_t *out)
-{
-    copy_wait(out);
-}
-
-int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, uint8_t *out, int w, int h, int64_t *convert_us)
+int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, int w, int h, h264_pic_t *pic, int *used)
 {
     // VideoJet takes one access unit per call and removes its emulation-prevention bytes in
     // place: tv.c's AU buffer is writable and each AU is decoded once
     uint8_t *au = (uint8_t *)data;
-    int got = 0;
+    *used = len;
     for (size_t off = 0, n; off < (size_t)len; off += n) {
         n = vj_au_length(au + off, len - off);
         if (!n) {
@@ -514,42 +446,25 @@ int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, uint8_t *out, int 
         if (st != VJ_FRAME) {
             continue;
         }
-        d->coded_w = f.width;
-        d->coded_h = f.height;
-        if (w > f.width || h > f.height) {
+        if (w > f.width - f.crop_x || h > f.height - f.crop_y) {
             return -1;
         }
-        int64_t a = esp_timer_get_time();
-        // the frame before this one is no longer kept after this call: its copy must be done
-        copy_wait(NULL);
-        if (d->copier) {
-            d->job = f;
-            d->job_out = out;
-            d->job_w = w;
-            d->job_h = h;
-            s_pending = out;
-            xTaskNotifyGive(d->copier);
-        } else {
-            frame_copy(&f, out, w, h);
-        }
-        if (convert_us) {
-            *convert_us = esp_timer_get_time() - a;
-        }
-        got = 1;
+        // the decoder's own buffer, from the top left of its picture (SPS cropping), kept by hold
+        pic->y = f.y + f.crop_y * f.y_stride + f.crop_x;
+        pic->u = f.u + f.crop_y / 2 * f.uv_stride + f.crop_x / 2;
+        pic->v = f.v + f.crop_y / 2 * f.uv_stride + f.crop_x / 2;
+        pic->stride = f.y_stride;
+        *used = off + n;
+        return 1;
     }
-    return got;
+    return 0;
 }
 
 #else
-void h264dec_ready(const uint8_t *out)
-{
-    (void)out;
-}
-
-h264dec_t *h264dec_open(void)
+h264dec_t *h264dec_open(int queue)
 {
     tables_init();
-    h264dec_t *d = calloc(1, sizeof(*d));
+    h264dec_t *d = calloc(1, sizeof(*d) + queue * sizeof(uint8_t *));
     esp_h264_dec_cfg_sw_t cfg = {.pic_type = ESP_H264_RAW_FMT_I420};
     if (!d || esp_h264_dec_sw_new(&cfg, &d->dec) != ESP_H264_ERR_OK || esp_h264_dec_open(d->dec) != ESP_H264_ERR_OK) {
         if (d && d->dec) {
@@ -557,6 +472,15 @@ h264dec_t *h264dec_open(void)
         }
         free(d);
         return NULL;
+    }
+    // the decoder reuses its buffer: each frame is copied into the next of these, in turn
+    d->n = queue;
+    for (int i = 0; i < queue; i++) {
+        // + 64: the PIE quarter turn reads up to 31 bytes past a row's first column
+        if (!(d->out[i] = heap_caps_aligned_calloc(64, 1, LCD_W * LCD_H * 3 / 2 + 64, MALLOC_CAP_SPIRAM))) {
+            h264dec_close(d);
+            return NULL;
+        }
     }
     return d;
 }
@@ -566,17 +490,20 @@ void h264dec_close(h264dec_t *d)
     if (d) {
         esp_h264_dec_close(d->dec);
         esp_h264_dec_del(d->dec);
+        for (int i = 0; i < d->n; i++) {
+            heap_caps_free(d->out[i]);
+        }
         free(d);
     }
 }
 
-int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, uint8_t *out, int w, int h, int64_t *convert_us)
+int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, int w, int h, h264_pic_t *pic, int *used)
 {
     esp_h264_dec_in_frame_t in = {.raw_data = {.buffer = (uint8_t *)data, .len = len}};
-    int got = 0;
+    *used = len;
     while (in.raw_data.len > 0) {
-        esp_h264_dec_out_frame_t pic = {0};
-        if (esp_h264_dec_process(d->dec, &in, &pic) != ESP_H264_ERR_OK) {
+        esp_h264_dec_out_frame_t frame = {0};
+        if (esp_h264_dec_process(d->dec, &in, &frame) != ESP_H264_ERR_OK) {
             return -1;
         }
         if (!in.consume) {
@@ -584,7 +511,7 @@ int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, uint8_t *out, int 
         }
         in.raw_data.buffer += in.consume;
         in.raw_data.len -= in.consume;
-        if (!pic.out_size) {
+        if (!frame.out_size) {
             continue;
         }
         if (!d->coded_w) {
@@ -599,9 +526,10 @@ int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, uint8_t *out, int 
         if (w > d->coded_w || h > d->coded_h) {
             return -1;
         }
-        int64_t a = esp_timer_get_time();
-        // the visible w x h as compact I420 (stride w): the decoder reuses its buffer
-        const uint8_t *src = pic.outbuf;
+        // the visible w x h as compact I420 (stride w)
+        uint8_t *out = d->out[d->next];
+        d->next = (d->next + 1) % d->n;
+        const uint8_t *src = frame.outbuf;
         int cw = d->coded_w;
         for (int y = 0; y < h; y++) {
             memcpy(out + y * w, src + y * cw, w);
@@ -612,12 +540,11 @@ int h264dec_frame(h264dec_t *d, const uint8_t *data, int len, uint8_t *out, int 
             memcpy(ou + y * (w / 2), su + y * (cw / 2), w / 2);
             memcpy(ov + y * (w / 2), sv + y * (cw / 2), w / 2);
         }
-        if (convert_us) {
-            *convert_us = esp_timer_get_time() - a;
-        }
-        got = 1;
+        *pic = (h264_pic_t){.y = out, .u = ou, .v = ov, .stride = w};
+        *used = len - in.raw_data.len;
+        return 1;
     }
-    return got;
+    return 0;
 }
 
 #endif

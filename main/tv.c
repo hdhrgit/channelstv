@@ -179,18 +179,19 @@ static int s_st_frames;
 // The panel's SPI DMA can't read the PSRAM frame reliably (only the top of it arrived), so
 // each frame goes out in strips copied to internal RAM. Two strips take turns: the next
 // draw's window commands wait for the previous strip's pixels to finish sending.
-// Converts an I420 frame (compact, Y stride w) strip by strip into the panel's RGB565 and
-// sends it, centred. The conversion runs here on core 1, not in the decoder on core 0: at
-// 240x192 decoding alone takes most of a frame's time.
+// Converts a w x h I420 frame strip by strip into the panel's RGB565 and sends it, centred.
+// The conversion runs here on core 1, not in the decoder on core 0: at 240x192 decoding alone
+// takes most of a frame's time.
 // Turned with the board (rot), it still goes out in the panel's own row order.
-static void draw_frame(esp_lcd_panel_handle_t panel, uint16_t *strip[2], const uint8_t *frame, int w, int h, int rot)
+static void draw_frame(esp_lcd_panel_handle_t panel, uint16_t *strip[2], const h264_pic_t *f, int w, int h, int rot)
 {
+    const uint8_t *py = f->y, *pu = f->u, *pv = f->v;
+    int ys = f->stride, cs = ys / 2;
     if (rot & 1 && LCD_W != LCD_H) {
         // a tall panel turned sideways: the picture across its whole height, stretched to fit
         int W = LCD_H, H = (W * h / w) & ~1;
         H = H > LCD_W ? LCD_W & ~1 : H;
         int x = ((LCD_W - H) / 2) & ~1;
-        const uint8_t *pu = frame + w * h, *pv = pu + (w / 2) * (h / 2);
         STAGE(s_st_wait, board_wait_scan(0));
         int64_t t0 = esp_timer_get_time(), conv = 0;
         // in tiles of 64 panel rows (source columns): at 1:1 a cache line of luma each, used whole. The panel
@@ -208,8 +209,8 @@ static void draw_frame(esp_lcd_panel_handle_t panel, uint16_t *strip[2], const u
                 int64_t c1 = esp_timer_get_time();
                 // the tile's rows lead pixels in, the black ones before them filled here: shifting them there
                 // afterwards cost ~5 ms a frame
-                STAGE(s_st_conv, h264_i420_sideways_tile(frame, pu, pv, w, h, W, H, rot, row, lines, a, m, strip[s] + lead,
-                                                         m + lead, room - lead - lines * (m + lead)));
+                STAGE(s_st_conv, h264_i420_sideways_tile(py, pu, pv, ys, w, h, W, H, rot, row, lines, a, m,
+                                                         strip[s] + lead, m + lead, room - lead - lines * (m + lead)));
                 for (int r = 0; lead && r < lines; r++) {
                     memset(strip[s] + r * (m + lead), 0, lead * 2);
                 }
@@ -233,15 +234,14 @@ static void draw_frame(esp_lcd_panel_handle_t panel, uint16_t *strip[2], const u
     }
     int pw = rot & 1 ? h : w - 2 * cx, ph = rot & 1 ? w : h;
     int x = (LCD_W - pw) / 2, y = (LCD_H - ph) / 2;
-    const uint8_t *pu = frame + w * h, *pv = pu + (w / 2) * (h / 2);
     STAGE(s_st_wait, board_wait_scan(y)); // start just behind the panel's refresh
     for (int row = 0, s = 0; row < ph; row += STRIP_LINES, s ^= 1) { // STRIP_LINES is even
         int lines = ph - row < STRIP_LINES ? ph - row : STRIP_LINES;
         if (rot) {
-            STAGE(s_st_conv, h264_i420_turned_to_rgb565be(frame, pu, pv, w, h, rot, row, lines, strip[s]));
+            STAGE(s_st_conv, h264_i420_turned_to_rgb565be(py, pu, pv, ys, w, h, rot, row, lines, strip[s]));
         } else {
-            STAGE(s_st_conv, h264_i420_rows_to_rgb565be(frame + row * w + cx, pu + row / 2 * (w / 2) + cx / 2, pv + row / 2 * (w / 2) + cx / 2,
-                                       w, pw, lines, strip[s]));
+            STAGE(s_st_conv, h264_i420_rows_to_rgb565be(py + row * ys + cx, pu + row / 2 * cs + cx / 2, pv + row / 2 * cs + cx / 2,
+                                       ys, pw, lines, strip[s]));
         }
         esp_err_t err;
         STAGE(s_st_push, err = esp_lcd_panel_draw_bitmap(panel, x, y + row, x + pw, y + row + lines, strip[s]));
@@ -296,16 +296,17 @@ static int64_t clock_ms(clock_t_ *c)
 #define FR_END  -1 // no more frames
 #define FR_IDLE -2 // nothing to draw yet (waiting for the stream)
 typedef struct {
-    int buf;      // which s_fb, FR_END or FR_IDLE
+    int buf;      // which of the NUM_FB frames, FR_END or FR_IDLE
     int w, h;
+    h264_pic_t pic;
     int64_t due_ms;
 } frame_t;
 
 // Decoded frames waiting to be drawn. Keyframes take ~1.5x a frame's time to decode, so with
 // only two buffers one of them cost a dropped frame every GOP (about 25 a minute); a few
-// more let the decoder get ahead between keyframes and absorb them.
+// more let the decoder get ahead between keyframes and absorb them. They stay in the
+// decoder's buffers (h264dec_frame); s_free_q holds the turns to decode one more.
 #define NUM_FB 5
-static uint8_t *s_fb[NUM_FB]; // I420
 static QueueHandle_t s_free_q, s_full_q;
 static clock_t_ s_clk;
 static volatile bool s_draw_running;
@@ -330,6 +331,19 @@ static volatile int s_cap_w, s_cap_h;
 static bool pic_fits(int w, int h)
 {
     return (w <= LCD_W && h <= LCD_H) || (LCD_W != LCD_H && w <= LCD_H && h <= LCD_W);
+}
+
+// The w x h of f as compact I420 (stride w) into out
+static void pic_compact(const h264_pic_t *f, int w, int h, uint8_t *out)
+{
+    uint8_t *ou = out + w * h, *ov = ou + (w / 2) * (h / 2);
+    for (int y = 0; y < h; y++) {
+        memcpy(out + y * w, f->y + y * f->stride, w);
+    }
+    for (int y = 0; y < h / 2; y++) {
+        memcpy(ou + y * (w / 2), f->u + y * (f->stride / 2), w / 2);
+        memcpy(ov + y * (w / 2), f->v + y * (f->stride / 2), w / 2);
+    }
 }
 
 static void draw_task(void *arg)
@@ -407,9 +421,8 @@ static void draw_task(void *arg)
         if (!s_stop && (now_ms <= fr.due_ms + s_frame_us / 1000 || first || !uxQueueMessagesWaiting(s_full_q))) {
             int64_t a = esp_timer_get_time();
             s_drstate = "drawing";
-            h264dec_ready(s_fb[fr.buf]);
             if (!overlay_on) {
-                STAGE(s_st_total, draw_frame(panel, s_strip, s_fb[fr.buf], fr.w, fr.h, board_video_rotation()));
+                STAGE(s_st_total, draw_frame(panel, s_strip, &fr.pic, fr.w, fr.h, board_video_rotation()));
 #if CONFIG_CHANNELSTV_STAGE_TIMING
                 s_st_frames++;
 #endif
@@ -418,7 +431,7 @@ static void draw_task(void *arg)
             draw_us += b - a;
             s_shown++;
             if (s_cap_want) {
-                memcpy(s_cap, s_fb[fr.buf], fr.w * fr.h * 3 / 2);
+                pic_compact(&fr.pic, fr.w, fr.h, s_cap);
                 s_cap_w = fr.w;
                 s_cap_h = fr.h;
                 s_cap_want = false;
@@ -572,13 +585,28 @@ static int64_t s_perf_t0;
 static uint32_t s_perf_idle0[2];
 static int s_dec_int, s_dec_psram; // bytes the decoder took, at open and with its first picture
 
-static uint32_t fnv1a(const uint8_t *p, size_t n)
+static uint32_t fnv1a(uint32_t h, const uint8_t *p, size_t n)
 {
-    uint32_t h = 2166136261u;
     while (n--) {
         h = (h ^ *p++) * 16777619u;
     }
     return h;
+}
+
+// The hash of the w x h of f as compact I420, row by row
+static uint32_t pic_hash(const h264_pic_t *f, int w, int h)
+{
+    uint32_t x = 2166136261u;
+    for (int y = 0; y < h; y++) {
+        x = fnv1a(x, f->y + y * f->stride, w);
+    }
+    for (int y = 0; y < h / 2; y++) {
+        x = fnv1a(x, f->u + y * (f->stride / 2), w / 2);
+    }
+    for (int y = 0; y < h / 2; y++) {
+        x = fnv1a(x, f->v + y * (f->stride / 2), w / 2);
+    }
+    return x;
 }
 
 static uint32_t idle_us(int core) // the run-time stats clock is esp_timer's (microseconds)
@@ -1091,22 +1119,15 @@ static void tv_video_task(void *arg)
 {
     RAM_AT(1);
     uint8_t *au = heap_caps_malloc(MAX_FRAME_BYTES + AU_HEAD, MALLOC_CAP_SPIRAM);
-    for (int i = 0; i < NUM_FB; i++) {
-        // + 64: the PIE quarter turn reads up to 31 bytes past a row's first column
-        s_fb[i] = heap_caps_aligned_calloc(64, 1, LCD_W * LCD_H * 3 / 2 + 64, MALLOC_CAP_SPIRAM);
-    }
     s_free_q = xQueueCreate(NUM_FB, sizeof(int));
     s_full_q = xQueueCreate(NUM_FB + 4, sizeof(frame_t)); // + the end marker and idle ticks
     size_t int0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL), ps0 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    h264dec_t *hdec = h264dec_open();
+    h264dec_t *hdec = h264dec_open(NUM_FB);
     s_dec_int = int0 - heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     s_dec_psram = ps0 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
     RAM_AT(2);
     bool locked = false;
     bool fbs = s_strip[0] && s_strip[1];
-    for (int i = 0; i < NUM_FB; i++) {
-        fbs = fbs && s_fb[i];
-    }
     if (!au || !fbs || !s_free_q || !s_full_q || !hdec) {
         snprintf(s_error, sizeof(s_error), "setup failed: buf=%d fb=%d decoder=%d", !!au, fbs, !!hdec);
         s_stop = true;
@@ -1203,9 +1224,17 @@ static void tv_video_task(void *arg)
             s_banner_want = false; // the first picture from the live edge
         }
         if (key && kw && (kw != w || kh != h) && pic_fits(kw, kh)) {
-            // a new connection with another picture size: the decoder starts afresh
+            // a new connection with another picture size: the decoder starts afresh, once the drawer is done with
+            // its frames
+            s_vstate = "waiting for the frames drawn";
+            while (!s_stop && uxQueueMessagesWaiting(s_free_q) < NUM_FB) {
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            if (s_stop) {
+                break; // the drawer may still have one: the decoder goes after it ends
+            }
             h264dec_close(hdec);
-            hdec = h264dec_open();
+            hdec = h264dec_open(NUM_FB);
             w = kw;
             h = kh;
             s_pic_w = w;
@@ -1240,60 +1269,64 @@ static void tv_video_task(void *arg)
             continue;
         }
         behind = false;
-        s_vstate = "waiting for a frame buffer";
-        // all of them wait for the clock: before the start that's the pre-roll filling up
-        while (!s_stop && !xQueueReceive(s_free_q, &fr.buf, pdMS_TO_TICKS(100))) {
+        // one picture at a time, each with its own frame buffer: a decoder frame given out stays as it is only
+        // until NUM_FB - 1 more have come (h264dec_frame)
+        for (int off = 0, used = 0; off < len && !s_stop; off += used) {
+            s_vstate = "waiting for a frame buffer";
+            // all of them wait for the clock: before the start that's the pre-roll filling up
+            while (!s_stop && !xQueueReceive(s_free_q, &fr.buf, pdMS_TO_TICKS(100))) {
+                preroll_check(decoded);
+            }
+            if (s_stop) {
+                break;
+            }
+            size_t int1 = 0, ps1 = 0;
+            if (!decoded) {
+                int1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+                ps1 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+            }
+            int64_t a = esp_timer_get_time();
+            int r = h264dec_frame(hdec, au + AU_HEAD + off, len - off, w, h, &fr.pic, &used);
+            int64_t took = esp_timer_get_time() - a;
+            if (!decoded && r > 0) {
+                s_dec_int += int1 - heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+                s_dec_psram += ps1 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+            }
+            if (r <= 0) {
+                if (r < 0) {
+                    snprintf(s_error, sizeof(s_error), "H.264 decode error (%d bytes)", len);
+                    s_dropped++;
+                    if (!decoded && ++undecodable >= UNDECODABLE) {
+                        // not one picture: the stream isn't what the decoder takes (the bridge's
+                        // profile); end it rather than leave a black screen
+                        strcpy(s_error, TV_UNDECODABLE);
+                        s_stop = true;
+                        break;
+                    }
+                }
+                xQueueSend(s_free_q, &fr.buf, 0);
+                continue;
+            }
+            dec_us += took;
+            s_decode_ms = dec_us / 1000.0f / ++decoded;
+            if (s_perf_n < PERF_N) {
+                s_perf_us[s_perf_n] = took;
+            }
+            s_perf_n++;
+            if (s_perf_hashing && s_hash_n < HASH_N) {
+                s_perf_hash[s_hash_n].pts = pts;
+                s_perf_hash[s_hash_n].hash = pic_hash(&fr.pic, w, h);
+                s_hash_n++;
+            }
+            if (s_preroll_done && s_clk.audio && player_position_ms() > fr.due_ms + s_frame_us / 1000) {
+                s_late_decoded++;
+            }
+            fr.w = w;
+            fr.h = h;
+            s_vstate = "handing over a frame";
+            xQueueSend(s_full_q, &fr, portMAX_DELAY);
             preroll_check(decoded);
         }
-        if (s_stop) {
-            break;
-        }
-        size_t int1 = 0, ps1 = 0;
-        if (!decoded) {
-            int1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-            ps1 = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        }
-        int64_t a = esp_timer_get_time();
-        int r = h264dec_frame(hdec, au + AU_HEAD, len, s_fb[fr.buf], w, h, NULL);
-        int64_t took = esp_timer_get_time() - a;
-        if (!decoded && r > 0) {
-            s_dec_int += int1 - heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
-            s_dec_psram += ps1 - heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-        }
-        if (r <= 0) {
-            if (r < 0) {
-                snprintf(s_error, sizeof(s_error), "H.264 decode error (%d bytes)", len);
-                s_dropped++;
-                if (!decoded && ++undecodable >= UNDECODABLE) {
-                    // not one picture: the stream isn't what the decoder takes (the bridge's
-                    // profile); end it rather than leave a black screen
-                    strcpy(s_error, TV_UNDECODABLE);
-                    break;
-                }
-            }
-            xQueueSend(s_free_q, &fr.buf, 0);
-            continue;
-        }
-        dec_us += took;
-        s_decode_ms = dec_us / 1000.0f / ++decoded;
-        if (s_perf_n < PERF_N) {
-            s_perf_us[s_perf_n] = took;
-        }
-        s_perf_n++;
-        if (s_perf_hashing && s_hash_n < HASH_N) {
-            s_perf_hash[s_hash_n].pts = pts;
-            h264dec_ready(s_fb[fr.buf]);
-            s_perf_hash[s_hash_n].hash = fnv1a(s_fb[fr.buf], w * h * 3 / 2);
-            s_hash_n++;
-        }
-        if (s_preroll_done && s_clk.audio && player_position_ms() > fr.due_ms + s_frame_us / 1000) {
-            s_late_decoded++;
-        }
-        fr.w = w;
-        fr.h = h;
-        s_vstate = "handing over a frame";
-        xQueueSend(s_full_q, &fr, portMAX_DELAY);
-        preroll_check(decoded);
     }
     s_vstate = "ending";
     end_drawer();
@@ -1329,12 +1362,8 @@ done:
     s_dm = NULL;
     vStreamBufferGenericDeleteWithCaps(s_au_q, pdTRUE);
     s_au_q = NULL;
-    h264dec_close(hdec);
+    h264dec_close(hdec); // the drawer has ended: no frame of it is in use
     heap_caps_free(au);
-    for (int i = 0; i < NUM_FB; i++) {
-        heap_caps_free(s_fb[i]);
-        s_fb[i] = NULL;
-    }
     if (s_free_q) {
         vQueueDelete(s_free_q);
         vQueueDelete(s_full_q);

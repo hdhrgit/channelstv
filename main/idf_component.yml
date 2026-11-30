@@ -14,4 +14,4 @@ dependencies:
   videojet:
     git: https://github.com/hdhrgit/VideoJet.git
     path: components/videojet
-    version: 3cac92eb775380c7ce010955d2abf0997745b6b4
+    version: a8fee45864036af06a0c37afe4f2279aff49e860
