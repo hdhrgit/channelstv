@@ -784,9 +784,6 @@ void board_init(void)
                                     "CST9220 (0x5a)"};
             g_lcd_w = 480;
             g_lcd_h = 480;
-            // its touch chip's axes are the panel's turned a quarter (Waveshare's Arduino demo:
-            // swapped, x mirrored), until a calibration says better
-            s_cal = (touch_cal_t){.swap = true, .ax = -1, .bx = 479, .ay = 1, .by = 0};
         } else {
             s_info = (board_info_t){BOARD_AMOLED206, "Waveshare ESP32-S3-Touch-AMOLED-2.06", "", "CO5300 410x502",
                                     "FT3168 (0x38)"};
