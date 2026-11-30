@@ -59,6 +59,16 @@ flash, then press RESET. The full image also covers the settings area, so the bo
 fresh: with no Wi-Fi network saved, it opens the setup hotspot (below). To keep the settings,
 update over Wi-Fi instead.
 
+**Updating over USB without losing the settings** (Wi-Fi network, bridge, touch calibration and
+the rest), for instance on a board from before v0.7.0, which takes the new bootloader only over
+USB: write the full image in two parts, around the settings area at `0x9000`-`0xd000`:
+
+```sh
+dd if=channelstv-<version>-full.bin of=boot.bin bs=4096 count=9    # bootloader, partition table
+dd if=channelstv-<version>-full.bin of=app.bin bs=4096 skip=13     # from 0xd000: OTA data and the app
+esptool.py --chip esp32s3 -p /dev/ttyACM0 write_flash 0x0 boot.bin 0xd000 app.bin
+```
+
 **Or from the browser:** in Chrome or Edge on a desktop computer, open Espressif's
 [web flasher](https://espressif.github.io/esptool-js/), click **Connect** and pick the board's
 port, enter `0x0` as the flash address, choose `channelstv-<version>-full.bin` and click

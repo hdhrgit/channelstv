@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- README and the release notes: flashing the full image at `0x0` resets the settings; how to
+  write it over USB without losing them.
+
 ## v0.9.0 (2026-11-30)
 
 - The Waveshare ESP32-S3-Touch-AMOLED-2.06 (410x502, CO5300 and FT3168): the same image runs on

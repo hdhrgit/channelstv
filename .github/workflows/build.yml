@@ -73,6 +73,7 @@ jobs:
           prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-*' "$GITHUB_REF_NAME^" 2>/dev/null) ||
             prev=$(git rev-list --max-parents=0 HEAD | tail -1)
           printf '\n**Full diff:** https://github.com/%s/compare/%s...%s\n' "$GITHUB_REPOSITORY" "$prev" "$GITHUB_REF_NAME" >> notes.md
+          printf '\n**Note:** flashing the full image at `0x0` resets the board'"'"'s settings (Wi-Fi network, bridge, touch calibration). Update over Wi-Fi with the OTA image to keep them, or see the README for writing the full image over USB around the settings.\n' >> notes.md
           cat notes.md
 
       - uses: actions/download-artifact@v4
