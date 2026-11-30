@@ -255,7 +255,7 @@ The board asks for the client profile `esp32` (16:9, 240x144 on the 1.54). It ad
 requests and sends the User-Agent `channelstv/<version>`. For the centre 4:3 of the picture
 (Picture in Settings or on the web page) it adds the bridge's overrides
 `w=240&h=192&fit=crop43` to the stream URLs. The
-AMOLEDs add their screen's size instead (`w=448&h=368` sideways on the 1.8, `w=502&h=410` on the 2.06, `w=320&h=240` for the 4:3 centre), with `fit=width` for 16:9
+AMOLEDs add their screen's size instead (`w=448&h=368` sideways on the 1.8, `w=502&h=410` on the 2.06; for the 4:3 centre its size on the screen, `w=448&h=336` and `w=502&h=376`), with `fit=width` for 16:9
 and `fit=height` for the 4:3 centre and Fill screen.
 All add `fps=` (always 24 on the 1.54) and `vb=`, a video bitrate: Settings → Bitrate, or with Auto one for the picture they ask for, 0.55 bits a
 pixel from 250 to 700 kbps, less the more pixels a second the board has to decode (460 kbps for the 1.54's

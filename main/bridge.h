@@ -44,13 +44,17 @@ void bridge_rescan(void);
 // The address set by hand ("192.0.2.10" or "my-dvr:8200"), empty for discovery. Saved in NVS.
 const char *bridge_override(void);
 void bridge_set_override(const char *host_port);
-// The picture the board asks the bridge for: "16x9" (the esp32 profile's 240x144) or "4x3" (the
-// centre 4:3 of the picture, 240x192, with the bridge's w, h and fit overrides). Saved in NVS.
+// The picture the board asks the bridge for: "16x9", "4x3" (the centre 4:3 of the picture, with the
+// bridge's w, h and fit overrides) or "full" (an AMOLED's screen filled); bridge_picture_size() has
+// their sizes. Saved in NVS.
 const char *bridge_picture(void);
 void bridge_set_picture(const char *shape);
 // The picture size the board asks the bridge for (0 x 0: the profile's), and a different one
 // to try until the next restart.
 void bridge_size(int *w, int *h);
+// The picture this board gets for a shape ("16x9", "4x3", "full"), upright or turned sideways:
+// as it lands on the screen (on the 1.54 the profile's 240 wide).
+void bridge_picture_size(const char *shape, bool side, int *w, int *h);
 void bridge_set_size(int w, int h);
 // The frame rate the board asks the bridge for on every stream: 15, 20 or 24. Saved in NVS; until
 // set, 24 on a 240x240 panel and 15 on a larger one, where decoding has more to do.

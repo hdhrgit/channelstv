@@ -149,19 +149,47 @@ static int s_pic_w, s_pic_h;
 
 void bridge_set_size(int w, int h)
 {
-    s_pic_w = w > 0 && w <= LCD_W ? w & ~1 : 0;
-    s_pic_h = h > 0 && h <= LCD_H ? h & ~1 : 0;
+    int most = LCD_W > LCD_H ? LCD_W : LCD_H; // sideways on a tall panel the width runs along its height
+    s_pic_w = w > 0 && w <= most ? w & ~1 : 0;
+    s_pic_h = h > 0 && h <= most ? h & ~1 : 0;
+}
+
+void bridge_picture_size(const char *shape, bool side, int *w, int *h)
+{
+    // the screen as the picture will be drawn: across the panel's height when the video turns
+    int sw = side ? LCD_H : LCD_W, sh = side ? LCD_W : LCD_H;
+    if (LCD_W <= 240) {
+        *w = 240; // the esp32 profile's, or the centre 4:3 (OVERRIDES_4X3)
+        *h = !strcmp(shape, "4x3") ? 192 : 144;
+    } else if (!strcmp(shape, "full")) {
+        *w = sw & ~1;
+        *h = sh & ~1;
+    } else {
+        // 16:9 or 4:3 across the screen's width, or its height where that is too short
+        int n = !strcmp(shape, "4x3") ? 3 : 9, d = !strcmp(shape, "4x3") ? 4 : 16;
+        *w = sw & ~1;
+        *h = (sw * n / d) & ~1;
+        if (*h > sh) {
+            *h = sh & ~1;
+            *w = (sh * d / n) & ~1;
+        }
+    }
 }
 
 void bridge_size(int *w, int *h)
 {
-    bool big = LCD_W > 240;
-    // the panel's width (VideoJet holds 24 fps there, upright and stretched sideways)
-    // the screen as the picture will be drawn: across the panel's height when the video turns
+    if (LCD_W <= 240) {
+        *w = s_pic_w;
+        *h = s_pic_h; // the profile's own, but for a size tried by hand
+        return;
+    }
+    // asked as the screen (the bridge fits 16:9 by width, so the whole of it comes): VideoJet holds 24 fps
+    // there, upright and stretched sideways; the centre 4:3 at its own size on the screen, not stretched
     bool side = (board_video_rotation() & 1) && LCD_W != LCD_H;
-    int sw = side ? LCD_H : LCD_W, sh = side ? LCD_W : LCD_H;
-    *w = s_pic_w ? s_pic_w : big ? (s_4x3 ? 320 : sw) : 0;
-    *h = s_pic_h ? s_pic_h : big ? (s_4x3 ? 240 : sh) : 0;
+    int pw, ph;
+    bridge_picture_size(s_4x3 ? "4x3" : "full", side, &pw, &ph);
+    *w = s_pic_w ? s_pic_w : pw;
+    *h = s_pic_h ? s_pic_h : ph;
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -1072,6 +1100,15 @@ void bridge_status_json(char *out, size_t len)
             *c = '\'';
         }
     }
+    // each picture as this board shows it: on a tall panel sideways, as video is watched there
+    char sizes[96];
+    int pos = 0;
+    static const char *shapes[] = {"16x9", "4x3", "full"};
+    for (int i = 0; i < (LCD_W > 240 ? 3 : 2); i++) {
+        int w, h;
+        bridge_picture_size(shapes[i], LCD_W != LCD_H, &w, &h);
+        pos += snprintf(sizes + pos, sizeof(sizes) - pos, "%s\"%s\":\"%dx%d\"", i ? "," : "", shapes[i], w, h);
+    }
     for (char *c = problem; *c; c++) { // the bridge's own words in there: keep the JSON whole
         if (*c == '"' || *c == '\\' || (unsigned char)*c < 0x20) {
             *c = '\'';
@@ -1079,7 +1116,7 @@ void bridge_status_json(char *out, size_t len)
     }
     snprintf(out, len,
              "{\"state\":\"%s\",\"base\":\"%s\",\"name\":\"%s\",\"found_by\":\"%s\",\"override\":\"%s\","
-             "\"picture\":\"%s\",\"udn\":\"%s\",\"version\":\"%s\",\"profile_problem\":\"%s\",\"update\":%s}",
-             bridge_state_text(), base, s_name, s_found_by, s_override, bridge_picture(), s_udn, ver, problem,
+             "\"picture\":\"%s\",\"sizes\":{%s},\"udn\":\"%s\",\"version\":\"%s\",\"profile_problem\":\"%s\",\"update\":%s}",
+             bridge_state_text(), base, s_name, s_found_by, s_override, bridge_picture(), sizes, s_udn, ver, problem,
              old ? "\"" BRIDGE_MIN_VERSION "\"" : "null");
 }

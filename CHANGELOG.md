@@ -9,7 +9,8 @@
   the fast colour conversion takes any even width and column now. The same output, bit for bit.
 - Version & board shows the flash chip's own size.
 - OTA updates work on the AMOLED-2.06: its flash chip runs at 120 MHz without the high performance mode IDF has for others.
-- The web page's Picture choices show the sizes this board asks for (they always said the 1.54's).
+- The centre 4:3 on the AMOLEDs comes at its size on the screen (448x336 on the 1.8, 502x376 on the 2.06 sideways), not 320x240 stretched.
+- The web page's Picture choices show the sizes this board gets, from `/api/status` (`bridge.sizes`); they always said the 1.54's.
 - The web page shows the screenshot at the screen's own size and shape (it squeezed the AMOLEDs' into a square).
 - `/api/screen` pads its rows as BMP requires: on a 410-wide screen the picture came out slanted.
 - `/api/screen` turns with the video: sideways on an AMOLED it is landscape, the picture as it is seen.

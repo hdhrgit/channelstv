@@ -525,8 +525,9 @@ static esp_err_t tasks(httpd_req_t *req)
 static esp_err_t convcheck(httpd_req_t *req)
 {
     char buf[400];
-    h264_convcheck(buf, sizeof(buf), query_int(req, "w", 448), query_int(req, "h", 368), query_int(req, "ow", 448),
-                   query_int(req, "oh", 368), query_int(req, "rot", 1));
+    // by default this panel's picture sideways, 1:1
+    h264_convcheck(buf, sizeof(buf), query_int(req, "w", LCD_H), query_int(req, "h", LCD_W), query_int(req, "ow", LCD_H),
+                   query_int(req, "oh", LCD_W), query_int(req, "rot", 1));
     return send_raw_json(req, buf);
 }
 #endif

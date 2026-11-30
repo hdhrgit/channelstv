@@ -152,14 +152,11 @@ async function refresh() {
       snap();
       $('bridge').value = b.override || '';
       $('picture').value = b.picture || '16x9';
-      if (s.board && s.board.width > 240) {
-        // the sizes asked of the bridge, as the picture is watched on a tall panel: turned sideways
-        const l = Math.max(s.board.width, s.board.height), sh = Math.min(s.board.width, s.board.height);
-        const turn = s.board.width !== s.board.height ? ' sideways' : '';
-        $('pic169').textContent = `16:9 (${l}x${Math.floor(l * 9 / 32) * 2}${turn})`;
-        $('pic43').textContent = '4:3 centre (320x240)';
-        $('picfull').textContent = `fill the screen (${l}x${sh}${turn}, the middle, cropped)`;
-      }
+      // the sizes this board gets, from the board (sideways on a tall panel, as video is watched there)
+      const sz = b.sizes || {}, turn = s.board && s.board.width !== s.board.height ? ' sideways' : '';
+      if (sz['16x9']) $('pic169').textContent = `16:9 (${sz['16x9']}${turn})`;
+      if (sz['4x3']) $('pic43').textContent = `4:3 centre (${sz['4x3']}${turn})`;
+      if (sz.full) $('picfull').textContent = `fill the screen (${sz.full}${turn}, the middle, cropped)`;
       $('volume').value = s.volume;
       $('volv').textContent = s.volume + '%';
       fetch('/api/rotation').then(r => r.json()).then(r => $('rotation').value = String(r.setting)).catch(() => {});
