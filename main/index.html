@@ -314,7 +314,9 @@ const snap = () => $('shot').src = '/api/screen?t=' + Date.now();
 $('snap').onclick = snap;
 
 refresh();
-setInterval(refresh, 3000);
+// once a minute, and not in a hidden tab: every open tab asks the board
+setInterval(() => { if (!document.hidden) refresh(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
 </script>
 </body>
 </html>
