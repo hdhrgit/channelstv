@@ -8,6 +8,8 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/time.h>
+#include <time.h>
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_mac.h"
@@ -108,6 +110,7 @@ static temperature_sensor_handle_t s_temp;
 static adc_oneshot_unit_handle_t s_adc;
 static adc_cali_handle_t s_cali;
 static char s_i2c_devs[64];
+static i2c_master_dev_handle_t s_rtc; // the AMOLEDs' PCF85063
 static i2c_master_dev_handle_t s_imu, s_pmu;
 static board_info_t s_info = {BOARD_LCD154, "Waveshare ESP32-S3-Touch-LCD-1.54", "", "ST7789 240x240", "CST816 (0x15)"};
 int g_lcd_w = 240, g_lcd_h = 240;
@@ -265,6 +268,7 @@ static void i2c_init(void)
 
     if (AMOLED) {
         amoled_pmu();
+        s_rtc = dev_add(RTC_ADDR);
     }
 
     uint8_t who = 0;
@@ -648,6 +652,55 @@ static void lcd_init(void)
     }
 }
 
+// The PCF85063 keeps UTC, in BCD from register 0x04: seconds (bit 7: the oscillator stopped
+// since the time was last set), minutes, hours (24 h), day, weekday, month, year from 2000.
+static int bcd(uint8_t v)
+{
+    return (v >> 4) * 10 + (v & 0x0f);
+}
+
+// The clock's time, 0 if it was never set (or lost it) or doesn't answer.
+static time_t rtc_time(void)
+{
+    uint8_t r[7];
+    if (reg_read(s_rtc, 0x04, r, 7) != ESP_OK || r[0] & 0x80) {
+        return 0;
+    }
+    // days since 1970 of the civil date (Howard Hinnant's days_from_civil)
+    int y = 2000 + bcd(r[6]), m = bcd(r[5] & 0x1f), d = bcd(r[3] & 0x3f);
+    y -= m <= 2;
+    int era = y / 400, yoe = y - era * 400, doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+    int days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    return (time_t)days * 86400 + bcd(r[2] & 0x3f) * 3600 + bcd(r[1] & 0x7f) * 60 + bcd(r[0] & 0x7f);
+}
+
+// At boot the system clock starts from the RTC's, if it was set (a warm boot, or a battery on
+// the clock), until NTP answers.
+static void rtc_load(void)
+{
+    time_t t = rtc_time();
+    if (t) {
+        struct timeval tv = {.tv_sec = t};
+        settimeofday(&tv, NULL);
+    }
+}
+
+void board_rtc_save(void)
+{
+    struct tm tm;
+    time_t now = time(NULL);
+    gmtime_r(&now, &tm);
+    if (!s_rtc || tm.tm_year + 1900 < 2025 || tm.tm_year + 1900 > 2099) {
+        return;
+    }
+#define BCD(v) (uint8_t)((v) / 10 << 4 | (v) % 10)
+    // one write from the seconds on, which also clears the stopped flag
+    uint8_t b[] = {0x04, BCD(tm.tm_sec), BCD(tm.tm_min), BCD(tm.tm_hour), BCD(tm.tm_mday), (uint8_t)tm.tm_wday,
+                   BCD(tm.tm_mon + 1), BCD(tm.tm_year - 100)};
+#undef BCD
+    i2c_master_transmit(s_rtc, b, sizeof(b), 50);
+}
+
 // The microphone ADC isn't used, but at power-on it runs with its mic amplifiers on. The
 // register writes its driver makes on stop (mics, analog part and clocks off) put it to sleep.
 static void mics_sleep(void)
@@ -691,6 +744,7 @@ void board_init(void)
     ESP_LOGI(TAG, "%s %s", s_info.name, s_info.rev);
     power_init();
     i2c_init();
+    rtc_load();
     mics_sleep();
     backlight_init();
     if (AMOLED) {
@@ -1256,8 +1310,16 @@ void board_chips_json(char *buf, size_t len)
             pos = chip(buf, len, pos, v2 ? "TCAL9534" : "TCA9554", "IO expander: panel power and resets", EXP_ADDR, id, e >= 0);
         }
         int r = peek(RTC_ADDR, 0x04);
-        // bit 7 of the seconds: the oscillator stopped since the clock was last set
-        snprintf(id, sizeof(id), r < 0 ? "no answer" : r & 0x80 ? "%02x s, time not set" : "running, %02x s", r & 0x7f);
+        time_t rt = rtc_time();
+        struct tm tm;
+        if (r < 0) {
+            snprintf(id, sizeof(id), "no answer");
+        } else if (!rt) {
+            snprintf(id, sizeof(id), "-"); // not set since its oscillator stopped
+        } else {
+            gmtime_r(&rt, &tm);
+            strftime(id, sizeof(id), "%Y-%m-%d %H:%M:%S UTC", &tm);
+        }
         pos = chip(buf, len, pos, "PCF85063", "real-time clock", RTC_ADDR, id, r >= 0);
     }
     if (!AMOLED) {

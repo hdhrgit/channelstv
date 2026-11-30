@@ -149,3 +149,5 @@ const char *board_i2c_devices(void);
 // Powers off (or on USB power, deep sleep until PWR is pressed). With wake_s the latch stays on
 // and the board also wakes up by itself after that many seconds (reason: timer).
 void board_power_off(unsigned wake_s);
+// Sets the real-time clock (on the AMOLEDs) from the system clock, once that is right (NTP).
+void board_rtc_save(void);

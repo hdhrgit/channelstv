@@ -6,6 +6,9 @@
   it stops answering I2C some seconds after the last touch, so the page gives the ID it read
   before, with "-" for ok or missing (`"ok": null` in `/api/chips`). "Last touch" before any
   touch is "-".
+- The AMOLEDs' real-time clock (PCF85063) is set from NTP, and at boot the clock starts from
+  it when it holds a time (a warm boot, or a battery on the clock), until NTP answers. The
+  chips page shows its time, or "-" while it was never set.
 - The chips page shows the board's version after its name (V1 or V2 on the AMOLED-1.8)
   instead of a Version row that said "only one" on the other boards.
 

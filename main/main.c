@@ -459,6 +459,12 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
+// NTP answered: the real-time clock keeps the time for the next boot
+static void time_synced(struct timeval *tv)
+{
+    board_rtc_save();
+}
+
 static void wifi_start(void)
 {
     esp_netif_init();
@@ -473,6 +479,7 @@ static void wifi_start(void)
     sntp.server_from_dhcp = true;
     sntp.renew_servers_after_new_IP = true;
     sntp.index_of_first_server = 1;
+    sntp.sync_cb = time_synced;
     esp_netif_sntp_init(&sntp);
     setenv("TZ", CONFIG_CHANNELSTV_TZ, 1); // the menus' clock
     tzset();
