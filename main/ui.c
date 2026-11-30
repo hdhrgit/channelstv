@@ -1614,7 +1614,8 @@ void ui_set_off_minutes(int minutes)
 // Each board keeps its own: the 1.54's under the name it always had
 static const char *cal_key(void)
 {
-    return board_info()->id == BOARD_AMOLED18 ? "touchcal_a18" : "touchcal";
+    board_id_t id = board_info()->id;
+    return id == BOARD_AMOLED206 ? "touchcal_a206" : id == BOARD_AMOLED18 ? "touchcal_a18" : "touchcal";
 }
 
 static void cal_load(void)
@@ -2583,7 +2584,7 @@ void ui_start(void)
         .flags = {.buff_dma = true, .swap_bytes = true},
     };
     lv_display_t *d = lvgl_port_add_disp(&disp);
-    if (board_info()->id == BOARD_AMOLED18) {
+    if (board_info()->id != BOARD_LCD154) {
         lv_display_add_event_cb(d, round_even, LV_EVENT_INVALIDATE_AREA, NULL);
     }
     s_port_flush = d->flush_cb;

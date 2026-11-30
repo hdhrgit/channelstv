@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- The Waveshare ESP32-S3-Touch-AMOLED-2.06 (410x502, CO5300 and FT3168): the same image runs on
+  it, told apart from the AMOLED-1.8 at start-up, with everything the AMOLED-1.8 does. It asks the
+  bridge for 502x282 sideways (502x410 on Fill).
+- Faster sideways video on a picture whose width isn't a multiple of 8 (502 on the AMOLED-2.06):
+  the fast colour conversion takes any even width and column now. The same output, bit for bit.
+- Version & board shows the flash chip's own size.
+
 ## v0.8.0 (2026-11-29)
 
 - A clock: menus left untouched for a minute show the time, HH:MM, in a new place each minute

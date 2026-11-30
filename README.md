@@ -18,21 +18,22 @@ The pictures come from the board's own screen (`/api/screen`); recording titles 
 One image runs on all of them: the board is told apart at start-up, and Settings → **Version &
 board** says which one it found.
 
-| | [ESP32-S3-Touch-LCD-1.54](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.54) | [ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.8) |
-|---|---|---|
-| Screen | 240x240 LCD (ST7789, SPI) | 368x448 AMOLED on QSPI: CO5300 (V2); SH8601 (V1, untested) |
-| Touch | CST816 | CST816 (V2); FT3168 (V1, untested) |
-| Picture asked of the bridge | the `esp32` profile's (240 wide), 24 fps | the screen's size, fitted by the bridge (`fit=width` or `fit=height`); 24, 20 or 15 fps |
-| Rows a page | 4 | 6, and a heading as tall as a row |
-| Keys | PWR, VOL+, VOL- | PWR and BOOT (see [Using it](#using-it)) |
-| Battery | through a latch and the ADC | the AXP2101 power chip |
-| Turning the board | the whole screen turns | the menus stay upright; video turns, sideways across the panel's height |
+| | [ESP32-S3-Touch-LCD-1.54](https://docs.waveshare.com/ESP32-S3-Touch-LCD-1.54) | [ESP32-S3-Touch-AMOLED-1.8](https://www.waveshare.com/wiki/ESP32-S3-Touch-AMOLED-1.8) | [ESP32-S3-Touch-AMOLED-2.06](https://www.waveshare.com/esp32-s3-touch-amoled-2.06.htm) |
+|---|---|---|---|
+| Screen | 240x240 LCD (ST7789, SPI) | 368x448 AMOLED on QSPI: CO5300 (V2); SH8601 (V1, untested) | 410x502 AMOLED on QSPI (CO5300) |
+| Touch | CST816 | CST816 (V2); FT3168 (V1, untested) | FT3168 |
+| Picture asked of the bridge | the `esp32` profile's (240 wide), 24 fps | the screen's size, fitted by the bridge (`fit=width` or `fit=height`); 24, 20 or 15 fps | as on the AMOLED-1.8 |
+| Rows a page | 4 | 6, and a heading as tall as a row | as on the AMOLED-1.8 |
+| Keys | PWR, VOL+, VOL- | PWR and BOOT (see [Using it](#using-it)) | as on the AMOLED-1.8 |
+| Battery | through a latch and the ADC | the AXP2101 power chip | the AXP2101 power chip |
+| Turning the board | the whole screen turns | the menus stay upright; video turns, sideways across the panel's height | as on the AMOLED-1.8 |
 
-Both have an ESP32-S3 with 16 MB flash and 8 MB PSRAM, an ES8311 speaker codec, a QMI8658 motion
-sensor and a Li-ion battery. The AMOLED-1.8 V1 (SH8601 and FT3168) has its own code path but
-hasn't been tried on that board yet. On the AMOLED-1.8 each video frame is written just behind the panel's
+All have an ESP32-S3 with 8 MB PSRAM (16 MB flash; 32 MB on the AMOLED-2.06), an ES8311 speaker
+codec, a QMI8658 motion sensor and a Li-ion battery. The AMOLED-1.8 V1 (SH8601 and FT3168) has its own code path but
+hasn't been tried on that board yet. On the AMOLEDs each video frame is written just behind the panel's
 refresh, timed by its tearing-effect line (GPIO13), so a frame never shows half old, half new
-(`/api/settings?tesync=0` turns that off until the next start, to compare).
+(`/api/settings?tesync=0` turns that off until the next start, to compare). Everything the README
+says of the AMOLED-1.8 below holds for the AMOLED-2.06 as well.
 
 ## Installing
 
@@ -254,9 +255,9 @@ The board asks for the client profile `esp32` (16:9, 240x144 on the 1.54). It ad
 requests and sends the User-Agent `channelstv/<version>`. For the centre 4:3 of the picture
 (Picture in Settings or on the web page) it adds the bridge's overrides
 `w=240&h=192&fit=crop43` to the stream URLs. The
-AMOLED-1.8 adds its screen's size instead (`w=448&h=368` sideways, `w=320&h=240` for the 4:3 centre), with `fit=width` for 16:9
+AMOLEDs add their screen's size instead (`w=448&h=368` sideways on the 1.8, `w=502&h=410` on the 2.06, `w=320&h=240` for the 4:3 centre), with `fit=width` for 16:9
 and `fit=height` for the 4:3 centre and Fill screen.
-Both add `fps=` (always 24 on the 1.54) and `vb=`, a video bitrate: Settings → Bitrate, or with Auto one for the picture they ask for, 0.55 bits a
+All add `fps=` (always 24 on the 1.54) and `vb=`, a video bitrate: Settings → Bitrate, or with Auto one for the picture they ask for, 0.55 bits a
 pixel from 250 to 700 kbps, less the more pixels a second the board has to decode (460 kbps for the 1.54's
 240x144, 580 for the AMOLED-1.8's 448x368 at 20 fps, 480 at 24 fps). It takes the place of the profile's `video_kbps`.
 

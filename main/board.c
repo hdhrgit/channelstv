@@ -1,5 +1,5 @@
 // Board bring-up, see board.h. The 1.54's pins are from its factory firmware's config, the
-// AMOLED-1.8's from Waveshare's board support package for it (both versions).
+// AMOLEDs' from Waveshare's board support packages for them (both versions of the 1.8).
 
 #include "board.h"
 #include "esp_sleep.h"
@@ -75,6 +75,13 @@
 #define A_KEY_BOOT     GPIO_NUM_0
 #define A_LCD_TE       GPIO_NUM_13 // the panel's tearing effect line (Waveshare's schematic)
 #define A_GAP_V2       16 // the CO5300's picture starts 16 columns in
+// AMOLED-2.06: the 1.8's I2C bus, I2S MCLK and WS, amplifier, panel QSPI, TE and BOOT, and these
+#define B_I2S_BCLK     GPIO_NUM_41
+#define B_I2S_DOUT     GPIO_NUM_40
+#define B_LCD_RST      GPIO_NUM_8
+#define B_TP_RST       GPIO_NUM_9
+#define B_TP_INT       GPIO_NUM_38
+#define B_GAP          22 // its picture starts 22 columns in
 #define EXP_ADDR       0x20 // TCA9554 (V1) / TCAL9534 (V2): panel and touch power and resets
 #define PMU_ADDR       0x34 // AXP2101
 #define RTC_ADDR       0x51 // PCF85063
@@ -103,7 +110,8 @@ int g_lcd_w = 240, g_lcd_h = 240;
 static uint8_t s_imu_addr, s_exp_in;
 static int s_gpio_pa = PIN_PA;
 
-#define AMOLED (s_info.id == BOARD_AMOLED18)
+#define AMOLED (s_info.id != BOARD_LCD154) // either AMOLED
+#define A206   (s_info.id == BOARD_AMOLED206)
 
 const board_info_t *board_info(void)
 {
@@ -128,7 +136,7 @@ static i2c_master_dev_handle_t dev_add(uint8_t addr)
     return i2c_master_bus_add_device(s_i2c, &dev, &h) == ESP_OK ? h : NULL;
 }
 
-// The AMOLED-1.8 has its I2C bus on GPIO 14/15, which the 1.54 leaves unconnected; with the
+// The AMOLEDs have their I2C bus on GPIO 14/15, which the 1.54 leaves unconnected; with the
 // pull-ups on, a probe there finds nothing on the 1.54 and drives none of its pins. If the
 // AXP2101 answers, the bus stays up for i2c_init().
 static bool find_amoled(void)
@@ -278,8 +286,8 @@ static void i2c_init(void)
     }
 }
 
-// Speaker only: the 1.54's ES7210 mics share the I2S port, and the AMOLED-1.8's mic is on the
-// ES8311 itself, but nothing here uses them.
+// Speaker only: the 1.54's and the AMOLED-2.06's ES7210 mics share the I2S port, and the
+// AMOLED-1.8's mic is on the ES8311 itself, but nothing here uses them.
 static void audio_init(void)
 {
     i2s_chan_handle_t tx;
@@ -297,9 +305,9 @@ static void audio_init(void)
         .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
             .mclk = AMOLED ? A_I2S_MCLK : PIN_I2S_MCLK,
-            .bclk = AMOLED ? A_I2S_BCLK : PIN_I2S_BCLK,
+            .bclk = A206 ? B_I2S_BCLK : AMOLED ? A_I2S_BCLK : PIN_I2S_BCLK,
             .ws = AMOLED ? A_I2S_WS : PIN_I2S_WS,
-            .dout = AMOLED ? A_I2S_DOUT : PIN_I2S_DOUT,
+            .dout = A206 ? B_I2S_DOUT : AMOLED ? A_I2S_DOUT : PIN_I2S_DOUT,
             .din = I2S_GPIO_UNUSED,
         },
     };
@@ -445,6 +453,23 @@ static const co5300_lcd_init_cmd_t s_amoled_init[] = {
     {0x29, (uint8_t[]){0x00}, 0, 0},
 };
 
+// The AMOLED-2.06's, after Waveshare's: out of sleep first, the 410x502 window 22 columns in.
+// Waveshare's also moves the TE pulse to row 465 (0x44); left out, it comes at the top row, as
+// board_wait_scan() expects.
+static const co5300_lcd_init_cmd_t s_a206_init[] = {
+    {0x11, (uint8_t[]){0x00}, 0, 120},
+    {0xFE, (uint8_t[]){0x00}, 1, 0},
+    {0xC4, (uint8_t[]){0x80}, 1, 0},
+    {0x3A, (uint8_t[]){0x55}, 1, 0},
+    {0x35, (uint8_t[]){0x00}, 1, 0},
+    {0x53, (uint8_t[]){0x20}, 1, 0},
+    {0x51, (uint8_t[]){0xFF}, 1, 0},
+    {0x63, (uint8_t[]){0xFF}, 1, 0},
+    {0x2A, (uint8_t[]){0x00, 0x16, 0x01, 0xAF}, 4, 0},
+    {0x2B, (uint8_t[]){0x00, 0x00, 0x01, 0xF5}, 4, 0},
+    {0x29, (uint8_t[]){0x00}, 0, 10},
+};
+
 static uint32_t s_panel_id; // RDDID's three bytes, 0 if it couldn't be read
 
 // The panel pulses TE as each refresh starts at its top row.
@@ -510,6 +535,8 @@ static void amoled_te_init(void)
     gpio_isr_handler_add(A_LCD_TE, te_isr, NULL);
 }
 
+// v2: the AMOLED-1.8 V2 (CO5300 and CST816); the 2.06 is neither V1 nor V2, with a CO5300 and an
+// FT3168, and its own resets.
 static void amoled_lcd_init(bool v2)
 {
     spi_bus_config_t bus = CO5300_PANEL_BUS_QSPI_CONFIG(A_LCD_CLK, A_LCD_D0, A_LCD_D1, A_LCD_D2, A_LCD_D3,
@@ -520,12 +547,12 @@ static void amoled_lcd_init(bool v2)
     io.pclk_hz = A_LCD_PCLK_HZ;
     ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi(SPI2_HOST, &io, &s_lcd_io));
     co5300_vendor_config_t vendor = {
-        .init_cmds = s_amoled_init,
-        .init_cmds_size = sizeof(s_amoled_init) / sizeof(s_amoled_init[0]),
+        .init_cmds = A206 ? s_a206_init : s_amoled_init,
+        .init_cmds_size = A206 ? sizeof(s_a206_init) / sizeof(s_a206_init[0]) : sizeof(s_amoled_init) / sizeof(s_amoled_init[0]),
         .flags.use_qspi_interface = 1,
     };
     esp_lcd_panel_dev_config_t panel = {
-        .reset_gpio_num = -1, // the expander did it
+        .reset_gpio_num = A206 ? B_LCD_RST : -1, // else the expander did it
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
         .bits_per_pixel = 16,
         .vendor_config = &vendor,
@@ -533,7 +560,7 @@ static void amoled_lcd_init(bool v2)
     ESP_ERROR_CHECK(esp_lcd_new_panel_co5300(s_lcd_io, &panel, &s_panel));
     esp_lcd_panel_reset(s_panel);
     esp_lcd_panel_init(s_panel);
-    s_lcd_gap = v2 ? A_GAP_V2 : 0;
+    s_lcd_gap = A206 ? B_GAP : v2 ? A_GAP_V2 : 0;
     esp_lcd_panel_set_gap(s_panel, s_lcd_gap, 0);
     // RDDID, read back on one line
     uint8_t id[3] = {0};
@@ -551,8 +578,8 @@ static void amoled_lcd_init(bool v2)
     esp_lcd_touch_config_t tp = {
         .x_max = LCD_W,
         .y_max = LCD_H,
-        .rst_gpio_num = -1, // the expander did it
-        .int_gpio_num = A_TP_INT,
+        .rst_gpio_num = A206 ? B_TP_RST : -1, // else the expander did it
+        .int_gpio_num = A206 ? B_TP_INT : A_TP_INT,
         .process_coordinates = touch_map,
     };
     esp_err_t err = v2 ? esp_lcd_touch_new_i2c_cst816s(tp_io, &tp, &s_touch) : esp_lcd_touch_new_i2c_ft5x06(tp_io, &tp, &s_touch);
@@ -620,7 +647,7 @@ static void lcd_init(void)
 // register writes its driver makes on stop (mics, analog part and clocks off) put it to sleep.
 static void mics_sleep(void)
 {
-    if (AMOLED) {
+    if (AMOLED && !A206) {
         return; // no ES7210
     }
     i2c_device_config_t dev = {.dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x40, .scl_speed_hz = 100000};
@@ -638,7 +665,15 @@ static void mics_sleep(void)
 
 void board_init(void)
 {
-    if (find_amoled()) {
+    if (find_amoled() && i2c_master_probe(s_i2c, EXP_ADDR, 50) != ESP_OK && i2c_master_probe(s_i2c, 0x40, 50) == ESP_OK) {
+        // the 2.06 has no IO expander (its panel and touch chip have reset pins of their own), but
+        // the ES7210 mics the 1.8 doesn't
+        s_info = (board_info_t){BOARD_AMOLED206, "Waveshare ESP32-S3-Touch-AMOLED-2.06", "", "CO5300 410x502",
+                                "FT3168 (0x38)"};
+        g_lcd_w = 410;
+        g_lcd_h = 502;
+        s_gpio_pa = A_PA;
+    } else if (s_i2c) {
         // V2 swapped the panel and the touch chip: its CST816 answers at 0x15, V1's FT3168 at 0x38
         amoled_expander();
         bool v2 = i2c_master_probe(s_i2c, 0x15, 50) == ESP_OK;
@@ -1171,7 +1206,7 @@ void board_chips_json(char *buf, size_t len)
     esp_chip_info_t ci;
     esp_chip_info(&ci);
     uint32_t flash = 0;
-    esp_flash_get_size(NULL, &flash);
+    esp_flash_get_physical_size(NULL, &flash); // the chip's (32 MB on the AMOLED-2.06), not the image header's
     uint8_t mac[6] = {0};
     esp_efuse_mac_get_default(mac);
     snprintf(id, sizeof(id), "v%d.%d, %lu MB, %u MB PSRAM", ci.revision / 100, ci.revision % 100,
@@ -1180,14 +1215,15 @@ void board_chips_json(char *buf, size_t len)
     snprintf(id, sizeof(id), "MAC %02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     pos = chip(buf, len, pos, "Wi-Fi", "station", -1, id, true);
     if (AMOLED) {
-        bool v2 = !strcmp(s_info.rev, "V2");
+        bool v2 = !strcmp(s_info.rev, "V2"), co = v2 || A206;
         uint32_t n0 = s_te_count;
         vTaskDelay(pdMS_TO_TICKS(100));
         uint32_t te_n = s_te_count - n0;
         bool read = s_panel_id && s_panel_id != 0xffffff; // with nothing driving the line back it reads all ones
         snprintf(id, sizeof(id), read ? "RDDID %06lx" : "running (no ID over QSPI)",
                  (unsigned long)s_panel_id);
-        pos = chip(buf, len, pos, v2 ? "CO5300" : "SH8601", "AMOLED driver, 368x448, QSPI", -1, id, s_panel != NULL);
+        pos = chip(buf, len, pos, co ? "CO5300" : "SH8601", A206 ? "AMOLED driver, 410x502, QSPI" : "AMOLED driver, 368x448, QSPI",
+                   -1, id, s_panel != NULL);
         if (te_n) {
             snprintf(id, sizeof(id), "GPIO13, every %.2f ms", s_te_period_us / 1000.0);
         } else {
@@ -1200,25 +1236,30 @@ void board_chips_json(char *buf, size_t len)
         int p = peek(PMU_ADDR, 0x03);
         snprintf(id, sizeof(id), p >= 0 ? "IC type 0x%02x" : "no answer", p);
         pos = chip(buf, len, pos, "AXP2101", "power, battery charger, PWR key", PMU_ADDR, id, p == 0x4a);
-        int e = peek(EXP_ADDR, 0x03);
-        snprintf(id, sizeof(id), e >= 0 ? "dir 0x%02x, in 0x%02x" : "no answer", e, s_exp_in);
-        pos = chip(buf, len, pos, v2 ? "TCAL9534" : "TCA9554", "IO expander: panel power and resets", EXP_ADDR, id, e >= 0);
+        if (!A206) {
+            int e = peek(EXP_ADDR, 0x03);
+            snprintf(id, sizeof(id), e >= 0 ? "dir 0x%02x, in 0x%02x" : "no answer", e, s_exp_in);
+            pos = chip(buf, len, pos, v2 ? "TCAL9534" : "TCA9554", "IO expander: panel power and resets", EXP_ADDR, id, e >= 0);
+        }
         int r = peek(RTC_ADDR, 0x04);
         // bit 7 of the seconds: the oscillator stopped since the clock was last set
         snprintf(id, sizeof(id), r < 0 ? "no answer" : r & 0x80 ? "%02x s, time not set" : "running, %02x s", r & 0x7f);
         pos = chip(buf, len, pos, "PCF85063", "real-time clock", RTC_ADDR, id, r >= 0);
-    } else {
+    }
+    if (!AMOLED) {
         pos = chip(buf, len, pos, "ST7789", "LCD driver, 240x240, SPI", -1, "", s_panel != NULL);
         int t = peek(0x15, 0xa7);
         snprintf(id, sizeof(id), t >= 0 ? "chip ID 0x%02x" : "no answer", t);
         pos = chip(buf, len, pos, "CST816", "touch", 0x15, id, t >= 0);
+    }
+    if (!AMOLED || A206) {
         int m = peek(0x40, 0xfd);
         snprintf(id, sizeof(id), m >= 0 ? "chip ID 0x%02x" : "no answer", m);
         pos = chip(buf, len, pos, "ES7210", "microphone ADC (unused)", 0x40, id, m >= 0);
     }
     int c1 = peek(0x18, 0xfd), c2 = peek(0x18, 0xfe);
     snprintf(id, sizeof(id), c1 >= 0 ? "chip ID %02x%02x" : "no answer", c1, c2);
-    pos = chip(buf, len, pos, "ES8311", AMOLED ? "audio codec: speaker (and mic, unused)" : "audio codec: speaker", 0x18, id,
+    pos = chip(buf, len, pos, "ES8311", AMOLED && !A206 ? "audio codec: speaker (and mic, unused)" : "audio codec: speaker", 0x18, id,
                c1 == 0x83);
     int w = s_imu_addr ? peek(s_imu_addr, 0x00) : -1, rv = s_imu_addr ? peek(s_imu_addr, 0x01) : -1;
     snprintf(id, sizeof(id), w >= 0 ? "ID 0x%02x, rev 0x%02x" : "no answer", w, rv);

@@ -4,6 +4,8 @@
 // - Waveshare ESP32-S3-Touch-AMOLED-1.8: 368x448 AMOLED on QSPI (V1: SH8601 with FT3168 touch,
 //   V2: CO5300 with CST816 touch), ES8311, an AXP2101 power chip with the battery and the PWR
 //   key, BOOT as the only other key.
+// - Waveshare ESP32-S3-Touch-AMOLED-2.06: the same on other pins, 410x502 (CO5300, FT3168 touch),
+//   without the IO expander, with ES7210 mics as on the 1.54.
 #pragma once
 
 #include <stdbool.h>
@@ -18,13 +20,13 @@
 extern int g_lcd_w, g_lcd_h;
 #define LCD_W g_lcd_w
 #define LCD_H g_lcd_h
-#define LCD_MAX_W 368 // the widest of the boards' panels
+#define LCD_MAX_W 410 // the widest of the boards' panels
 // Rows in each of LVGL's two draw buffers (internal DMA RAM; playback borrows them as its strips):
-// 20 (448 rows of the AMOLED in 23 strips, the last one 8); the sideways picture goes out in tiles of the same size
+// 20 (448 rows of the AMOLED-1.8 in 23 strips, the last one 8); the sideways picture goes out in tiles of the same size
 #define DRAW_LINES 20
 #define SAMPLE_RATE 44100
 
-// KEY_MUTE: the AMOLED-1.8's BOOT tapped, which also gives KEY_VOL_UP tapped and held again, KEY_VOL_DOWN held
+// KEY_MUTE: an AMOLED's BOOT tapped, which also gives KEY_VOL_UP tapped and held again, KEY_VOL_DOWN held
 typedef enum { KEY_POWER, KEY_VOL_UP, KEY_VOL_DOWN, KEY_MUTE } board_key_t;
 // PWR: SHORT under 0.5 s; past that HOLD ten times a second, then LONG at 3 s, or CANCEL
 // if let go first. Volume keys: SHORT, then REPEAT while held.
@@ -56,7 +58,7 @@ typedef struct {
 } touch_log_t;
 int board_touch_log(touch_log_t *out, int max);
 
-typedef enum { BOARD_LCD154, BOARD_AMOLED18 } board_id_t;
+typedef enum { BOARD_LCD154, BOARD_AMOLED18, BOARD_AMOLED206 } board_id_t;
 typedef struct {
     board_id_t id;
     const char *name;    // "Waveshare ESP32-S3-Touch-AMOLED-1.8"
@@ -75,7 +77,8 @@ esp_codec_dev_handle_t board_speaker(void);
 void board_amp(bool on);
 esp_lcd_panel_io_handle_t board_lcd_io(void);
 esp_lcd_panel_handle_t board_lcd_panel(void);
-// Columns of panel memory left of column 0 that the panel doesn't show (16 on the AMOLED-1.8 V2, else 0)
+// Columns of panel memory left of column 0 that the panel doesn't show (16 on the AMOLED-1.8 V2,
+// 22 on the AMOLED-2.06, else 0)
 int board_lcd_hidden_left(void);
 esp_lcd_touch_handle_t board_touch(void);
 void board_backlight(int percent);
@@ -127,7 +130,7 @@ void board_turn_rect(int x, int y, int w, int h, int rot, int *px, int *py);
 void board_turn_rows(const uint16_t *src, int w, int h, int rot, int first, int lines, uint16_t *dst);
 // A w x h RGB565 block turned rot in place (w * h at most LCD_MAX_W * 20).
 void board_turn_in_place(uint16_t *p, int w, int h, int rot);
-// On a panel with its tearing effect line (the AMOLED-1.8), waits until the panel's refresh has
+// On a panel with its tearing effect line (the AMOLEDs), waits until the panel's refresh has
 // just passed panel row y, so a picture written from y downwards stays behind the refresh and
 // never shows half old, half new. Returns at once without the line, with the sync off, or if
 // the pulses stopped; it never waits longer than one refresh.
