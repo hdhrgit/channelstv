@@ -8,6 +8,7 @@
 - Faster sideways video on a picture whose width isn't a multiple of 8 (502 on the AMOLED-2.06):
   the fast colour conversion takes any even width and column now. The same output, bit for bit.
 - Version & board shows the flash chip's own size.
+- The web page's Picture choices show the sizes this board asks for (they always said the 1.54's).
 
 ## v0.8.0 (2026-11-29)
 

@@ -146,6 +146,8 @@ static void add_board(cJSON *root)
     cJSON_AddStringToObject(b, "rev", bi->rev);
     cJSON_AddStringToObject(b, "display", bi->display);
     cJSON_AddStringToObject(b, "touch", bi->touch);
+    cJSON_AddNumberToObject(b, "width", LCD_W);
+    cJSON_AddNumberToObject(b, "height", LCD_H);
 }
 
 // The board, its chips and what they read now, for the chips page.
