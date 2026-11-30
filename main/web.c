@@ -16,6 +16,8 @@
 #include "esp_http_server.h"
 #include "esp_lvgl_port.h"
 #include "esp_ota_ops.h"
+#include "esp_partition.h"
+#include "esp_psram.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "cJSON.h"
@@ -150,6 +152,84 @@ static void add_board(cJSON *root)
     cJSON_AddNumberToObject(b, "height", LCD_H);
 }
 
+// Each memory: what it is, holds and how big, what is free in it now; and the flash's partitions.
+static void add_memory(cJSON *root)
+{
+    cJSON *mem = cJSON_AddArrayToObject(root, "memory");
+    char id[64], now[64];
+    uint32_t flash = 0, jedec = 0;
+    esp_flash_get_physical_size(NULL, &flash);
+    esp_flash_read_id(NULL, &jedec);
+    const char *maker = "";
+    switch (jedec >> 16) {
+    case 0xc8: maker = "GigaDevice, "; break;
+    case 0xef: maker = "Winbond, "; break;
+    case 0x20: maker = "XMC, "; break;
+    case 0x68: maker = "Boya, "; break;
+    case 0x5e: maker = "Zbit, "; break;
+    case 0xc2: maker = "Macronix, "; break;
+    }
+#if CONFIG_ESPTOOLPY_FLASHFREQ_120M
+    const int flash_mhz = 120;
+#else
+    const int flash_mhz = 80;
+#endif
+#if CONFIG_ESPTOOLPY_FLASHMODE_QIO
+    const char *flash_mode = "QIO";
+#else
+    const char *flash_mode = "DIO";
+#endif
+    snprintf(id, sizeof(id), "%sID %06lx, %s %d MHz", maker, (unsigned long)jedec, flash_mode, flash_mhz);
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    snprintf(now, sizeof(now), "running from %s", run ? run->label : "?");
+    struct {
+        const char *part, *role;
+        size_t size;
+        const char *id, *now;
+    } m[5];
+    int n = 0;
+    m[n++] = (typeof(m[0])){"Flash", "firmware and settings", flash, id, now};
+    char pid[48] = "", pnow[64] = "";
+    if (esp_psram_get_size()) {
+#if CONFIG_SPIRAM_MODE_OCT
+        snprintf(pid, sizeof(pid), "octal, %d MHz", CONFIG_SPIRAM_SPEED);
+#else
+        snprintf(pid, sizeof(pid), "quad, %d MHz", CONFIG_SPIRAM_SPEED);
+#endif
+        snprintf(pnow, sizeof(pnow), "%u KB free, largest %u KB", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >> 10),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >> 10));
+        m[n++] = (typeof(m[0])){"PSRAM", "video frames, buffers", esp_psram_get_size(), pid, pnow};
+    }
+    char inow[64];
+    snprintf(inow, sizeof(inow), "%u KB free, largest %u KB, lowest %u KB",
+             (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) >> 10),
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) >> 10),
+             (unsigned)(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) >> 10));
+    m[n++] = (typeof(m[0])){"SRAM", "code that must be fast, stacks, DMA", 512 << 10, "in the ESP32-S3", inow};
+    m[n++] = (typeof(m[0])){"RTC RAM", "kept in deep sleep", 16 << 10, "in the ESP32-S3", "-"};
+    m[n++] = (typeof(m[0])){"ROM", "boot loader and library code", 384 << 10, "in the ESP32-S3", "-"};
+    for (int i = 0; i < n; i++) {
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "part", m[i].part);
+        cJSON_AddStringToObject(o, "role", m[i].role);
+        cJSON_AddNumberToObject(o, "size", m[i].size);
+        cJSON_AddStringToObject(o, "id", m[i].id);
+        cJSON_AddStringToObject(o, "now", m[i].now);
+        cJSON_AddItemToArray(mem, o);
+    }
+    cJSON *parts = cJSON_AddArrayToObject(root, "partitions");
+    esp_partition_iterator_t it = esp_partition_find(ESP_PARTITION_TYPE_ANY, ESP_PARTITION_SUBTYPE_ANY, NULL);
+    for (; it; it = esp_partition_next(it)) {
+        const esp_partition_t *p = esp_partition_get(it);
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "label", p->label);
+        cJSON_AddNumberToObject(o, "offset", p->address);
+        cJSON_AddNumberToObject(o, "size", p->size);
+        cJSON_AddItemToArray(parts, o);
+    }
+    esp_partition_iterator_release(it);
+}
+
 // The board, its chips and what they read now, for the chips page.
 static esp_err_t chips(httpd_req_t *req)
 {
@@ -180,6 +260,7 @@ static esp_err_t chips(httpd_req_t *req)
     cJSON_AddBoolToObject(b, "usb", bat.usb);
     cJSON_AddNumberToObject(root, "screen_w", LCD_W);
     cJSON_AddNumberToObject(root, "screen_h", LCD_H);
+    add_memory(root);
     add_touch(root);
     return send_json(req, root);
 }

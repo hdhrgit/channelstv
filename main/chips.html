@@ -23,6 +23,7 @@
   th { color:var(--muted); font-weight:600; }
   tr:last-child td { border-bottom:0; }
   td.addr { font-family:ui-monospace, monospace; white-space:nowrap; }
+td.size { white-space:nowrap; }
   .bad { color:var(--bad); } .good { color:var(--good); }
   .hint { color:var(--muted); font-size:13px; margin-top:6px; }
   @media (max-width:520px) { .role { display:none; } }
@@ -42,6 +43,15 @@
   <div class="hint" id="i2c"></div>
 </div>
 
+<h2>Memory</h2>
+<div class="card scroll">
+  <table>
+    <thead><tr><th>Memory</th><th class="role">What it holds</th><th>Size</th><th>Kind</th><th>Now</th></tr></thead>
+    <tbody id="memory"></tbody>
+  </table>
+  <div class="hint" id="parts"></div>
+</div>
+
 <h2>Now</h2>
 <div class="card"><dl id="now"></dl></div>
 <div class="hint"><a href="/">Back to the status page</a></div>
@@ -52,6 +62,7 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':
 function rows(el, pairs) {
   el.innerHTML = pairs.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('');
 }
+const size = n => n >= 1 << 20 && n % (1 << 20) == 0 ? `${n >> 20} MB` : `${Math.round(n / 1024)} KB`;
 let chipsShown = false;
 async function load() {
   let d;
@@ -75,6 +86,10 @@ async function load() {
       (c.ok === null ? '<td>-</td></tr>' : `<td class="${c.ok ? 'good' : 'bad'}">${c.ok ? 'ok' : 'missing'}</td></tr>`)).join('');
     $('i2c').textContent = 'Answered on the I2C bus at boot: ' + (d.i2c || 'nothing');
   }
+  $('memory').innerHTML = (d.memory || []).map(m => `<tr><td>${esc(m.part)}</td><td class="role">${esc(m.role)}</td>` +
+    `<td class="size">${size(m.size)}</td><td>${esc(m.id)}</td><td>${esc(m.now)}</td></tr>`).join('');
+  $('parts').textContent = 'Flash partitions: ' + (d.partitions || []).map(p =>
+    `${p.label} ${size(p.size)} at 0x${p.offset.toString(16)}`).join(', ');
   const bat = d.battery || {};
   const t = d.touch || {};
   const last = (t.points || []).slice(-1)[0];

@@ -11,9 +11,7 @@
 #include <sys/time.h>
 #include <time.h>
 #include "esp_chip_info.h"
-#include "esp_flash.h"
 #include "esp_mac.h"
-#include "esp_psram.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "driver/gpio.h"
@@ -1264,12 +1262,9 @@ void board_chips_json(char *buf, size_t len)
     int pos = addf(buf, len, 0, "[");
     esp_chip_info_t ci;
     esp_chip_info(&ci);
-    uint32_t flash = 0;
-    esp_flash_get_physical_size(NULL, &flash); // the chip's (32 MB on the AMOLED-2.06), not the image header's
     uint8_t mac[6] = {0};
     esp_efuse_mac_get_default(mac);
-    snprintf(id, sizeof(id), "v%d.%d, %lu MB, %u MB PSRAM", ci.revision / 100, ci.revision % 100,
-             (unsigned long)(flash >> 20), (unsigned)(esp_psram_get_size() >> 20));
+    snprintf(id, sizeof(id), "v%d.%d", ci.revision / 100, ci.revision % 100);
     pos = chip(buf, len, pos, "ESP32-S3", "processor, Wi-Fi", -1, id, true);
     snprintf(id, sizeof(id), "MAC %02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     pos = chip(buf, len, pos, "Wi-Fi", "station", -1, id, true);
