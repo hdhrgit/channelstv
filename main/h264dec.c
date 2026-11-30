@@ -266,16 +266,16 @@ int h264_sideways_tile_cols(int w, int h, int W, int H, int rn, int room)
 }
 
 void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int h, int W, int H, int rot,
-                             int r0, int rn, int c0, int cn, uint16_t *out, int room)
+                             int r0, int rn, int c0, int cn, uint16_t *out, int stride, int room)
 {
     if (W == w && H == h) {
         // 1:1: the tile's source block straight in, turned
         if (rot == 1) {
             int xa = w - r0 - rn, ya = c0; // panel (r, c) shows (w - 1 - r, c)
-            block_turned(py, pu, pv, w, xa, xa + rn, ya, ya + cn, out, (xa + rn - 1) * cn - ya, -cn, 1);
+            block_turned(py, pu, pv, w, xa, xa + rn, ya, ya + cn, out, (xa + rn - 1) * stride - ya, -stride, 1);
         } else {
             int xa = r0, yb = h - c0; // panel (r, c) shows (r, h - 1 - c)
-            block_turned(py, pu, pv, w, xa, xa + rn, yb - cn, yb, out, -xa * cn + yb - 1, cn, -1);
+            block_turned(py, pu, pv, w, xa, xa + rn, yb - cn, yb, out, -xa * stride + yb - 1, stride, -1);
         }
         return;
     }
@@ -288,7 +288,7 @@ void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t
     xb = xb > w ? w : xb;
     yb = yb > h ? h : yb;
     int bw = xb - xa, bh = yb - ya;
-    uint16_t *blk = out + rn * cn;
+    uint16_t *blk = out + rn * stride;
     if (bw * bh > room) {
         return; // h264_sideways_tile_cols leaves room for it
     }
@@ -302,9 +302,9 @@ void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t
     const int16_t *sy = s_sy + c0;
     bool twice = H == 2 * h;
     for (int r = 0; r < rn; r++) {
-        uint16_t *o = out + r * cn;
+        uint16_t *o = out + r * stride;
         if (r && s_sx[r0 + r] == s_sx[r0 + r - 1]) {
-            memcpy(o, o - cn, cn * 2);
+            memcpy(o, o - stride, cn * 2);
             continue;
         }
         const uint16_t *src = blk + (xb - 1 - s_sx[r0 + r]) * bh - ya;
@@ -366,7 +366,7 @@ int h264_convcheck(char *buf, size_t len, int w, int h, int W, int H, int rot)
         int cn = h264_sideways_tile_cols(w, h, W, H, lines, room);
         for (int c0 = 0; c0 < H; c0 += cn) {
             int n = H - c0 < cn ? H - c0 : cn;
-            h264_i420_sideways_tile(f, pu, pv, w, h, W, H, rot, row, lines, c0, n, strip, room - lines * n);
+            h264_i420_sideways_tile(f, pu, pv, w, h, W, H, rot, row, lines, c0, n, strip, n, room - lines * n);
             for (int i = 0; i < lines; i++) {
                 memcpy(b + (row + i) * H + c0, strip + i * n, n * 2);
             }

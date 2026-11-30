@@ -42,11 +42,11 @@ void h264_i420_rows_to_rgb565be(const uint8_t *py, const uint8_t *pu, const uint
 void h264_i420_turned_to_rgb565be(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int h, int rot,
                                   int first, int lines, uint16_t *out);
 // A compact w x h I420 picture a quarter turn (rot 1 or 3) and stretched to W x H on the way (nearest pixel; W == w
-// and H == h: 1:1), as the panel gets it sideways (the block H wide and W tall), a tile at a time: its rows [r0, r0 + rn) and columns [c0, c0 + cn) into out, cn a row, with room pixels after the
-// tile for the scaled way's converted source block. rn a multiple of 4, c0 and cn even. Each 64-byte line read from
+// and H == h: 1:1), as the panel gets it sideways (the block H wide and W tall), a tile at a time: its rows [r0, r0 + rn) and columns [c0, c0 + cn) into out, stride (even, at least cn) apart, with room pixels after
+// the tile's rows for the scaled way's converted source block. rn a multiple of 4, c0 and cn even. Each 64-byte line read from
 // the frame is then used for many pixels, where a strip of a few source columns uses a few of its bytes.
 void h264_i420_sideways_tile(const uint8_t *py, const uint8_t *pu, const uint8_t *pv, int w, int h, int W, int H, int rot,
-                             int r0, int rn, int c0, int cn, uint16_t *out, int room);
+                             int r0, int rn, int c0, int cn, uint16_t *out, int stride, int room);
 // The widest tile (even) for rn rows that, with its source block, fits in room pixels
 int h264_sideways_tile_cols(int w, int h, int W, int H, int rn, int room);
 

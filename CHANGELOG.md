@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Faster sideways video: the picture's rows are written where the panel wants them, not moved
+  over afterwards. Fill on the AMOLED-2.06 keeps up with the stream now.
 - README and the release notes: flashing the full image at `0x0` resets the settings; how to
   write it over USB without losing them.
 

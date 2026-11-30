@@ -201,19 +201,17 @@ static void draw_frame(esp_lcd_panel_handle_t panel, uint16_t *strip[2], const u
         int room = LCD_W * STRIP_LINES, s = 0;
         for (int row = 0; row < W; row += 64) {
             int lines = W - row < 64 ? W - row : 64;
-            int cn = h264_sideways_tile_cols(w, h, W, H, lines, room - 4 * lines);
+            int cn = h264_sideways_tile_cols(w, h, W, H, lines, room - 4 * (lines + 1));
             for (int c0 = (H - 1) / cn * cn; c0 >= 0; c0 -= cn, s ^= 1) {
                 int n = H - c0 < cn ? H - c0 : cn;
                 int a = c0 ? c0 - 2 : 0, m = c0 + n - a, lead = c0 ? 0 : x >= 2 ? 2 : board_lcd_hidden_left() >= 4 ? 4 : 0;
                 int64_t c1 = esp_timer_get_time();
-                STAGE(s_st_conv, h264_i420_sideways_tile(frame, pu, pv, w, h, W, H, rot, row, lines, a, m, strip[s],
-                                                         room - lines * m));
-                if (lead) {
-                    for (int r = lines - 1; r >= 0; r--) {
-                        uint16_t *o = strip[s] + r * (m + lead);
-                        memmove(o + lead, strip[s] + r * m, m * 2);
-                        memset(o, 0, lead * 2);
-                    }
+                // the tile's rows lead pixels in, the black ones before them filled here: shifting them there
+                // afterwards cost ~5 ms a frame
+                STAGE(s_st_conv, h264_i420_sideways_tile(frame, pu, pv, w, h, W, H, rot, row, lines, a, m, strip[s] + lead,
+                                                         m + lead, room - lead - lines * (m + lead)));
+                for (int r = 0; lead && r < lines; r++) {
+                    memset(strip[s] + r * (m + lead), 0, lead * 2);
                 }
                 conv += esp_timer_get_time() - c1;
                 esp_err_t err;
