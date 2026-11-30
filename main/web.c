@@ -152,7 +152,7 @@ static void add_board(cJSON *root)
     cJSON_AddNumberToObject(b, "height", LCD_H);
 }
 
-// Each memory: what it is, holds and how big, what is free in it now; and the flash's partitions.
+// Each memory: what it is and how big, what is free in it now; and the flash's partitions.
 static void add_memory(cJSON *root)
 {
     cJSON *mem = cJSON_AddArrayToObject(root, "memory");
@@ -188,12 +188,12 @@ static void add_memory(cJSON *root)
     const esp_partition_t *run = esp_ota_get_running_partition();
     snprintf(now, sizeof(now), "running from %s", run ? run->label : "?");
     struct {
-        const char *part, *role;
+        const char *part;
         size_t size;
         const char *id, *now;
     } m[5];
     int n = 0;
-    m[n++] = (typeof(m[0])){"Flash", "firmware and settings", flash, id, now};
+    m[n++] = (typeof(m[0])){"Flash", flash, id, now};
     char pid[48] = "", pnow[64] = "";
     if (esp_psram_get_size()) {
 #if CONFIG_SPIRAM_MODE_OCT
@@ -203,7 +203,7 @@ static void add_memory(cJSON *root)
 #endif
         snprintf(pnow, sizeof(pnow), "%u KB free, largest %u KB", (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) >> 10),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) >> 10));
-        m[n++] = (typeof(m[0])){"PSRAM", "video frames, buffers", esp_psram_get_size(), pid, pnow};
+        m[n++] = (typeof(m[0])){"PSRAM", esp_psram_get_size(), pid, pnow};
     }
     char inow[64];
     snprintf(inow, sizeof(inow), "%u KB free, largest %u KB, lowest %u KB",
@@ -213,13 +213,12 @@ static void add_memory(cJSON *root)
     char cpu[40];
     snprintf(cpu, sizeof(cpu), "in the ESP32-S3, %d MHz, %d MB/s", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ,
              CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 4); // the CPU's clock
-    m[n++] = (typeof(m[0])){"SRAM", "code that must be fast, stacks, DMA", 512 << 10, cpu, inow};
-    m[n++] = (typeof(m[0])){"RTC RAM", "kept in deep sleep", 16 << 10, "in the ESP32-S3", "-"};
-    m[n++] = (typeof(m[0])){"ROM", "boot loader and library code", 384 << 10, cpu, "-"};
+    m[n++] = (typeof(m[0])){"SRAM", 512 << 10, cpu, inow};
+    m[n++] = (typeof(m[0])){"RTC RAM", 16 << 10, "in the ESP32-S3", "-"};
+    m[n++] = (typeof(m[0])){"ROM", 384 << 10, cpu, "-"};
     for (int i = 0; i < n; i++) {
         cJSON *o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "part", m[i].part);
-        cJSON_AddStringToObject(o, "role", m[i].role);
         cJSON_AddNumberToObject(o, "size", m[i].size);
         cJSON_AddStringToObject(o, "id", m[i].id);
         cJSON_AddStringToObject(o, "now", m[i].now);

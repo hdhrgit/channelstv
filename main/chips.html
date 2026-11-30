@@ -46,7 +46,7 @@ td.size { white-space:nowrap; }
 <h2>Memory</h2>
 <div class="card scroll">
   <table>
-    <thead><tr><th>Memory</th><th class="role">What it holds</th><th>Size</th><th>Kind</th><th>Now</th></tr></thead>
+    <thead><tr><th>Memory</th><th>Size</th><th>Kind</th><th>Now</th></tr></thead>
     <tbody id="memory"></tbody>
   </table>
   <div class="hint" id="parts"></div>
@@ -86,8 +86,7 @@ async function load() {
       (c.ok === null ? '<td>-</td></tr>' : `<td class="${c.ok ? 'good' : 'bad'}">${c.ok ? 'ok' : 'missing'}</td></tr>`)).join('');
     $('i2c').textContent = 'Answered on the I2C bus at boot: ' + (d.i2c || 'nothing');
   }
-  $('memory').innerHTML = (d.memory || []).map(m => `<tr><td>${esc(m.part)}</td><td class="role">${esc(m.role)}</td>` +
-    `<td class="size">${size(m.size)}</td><td>${esc(m.id)}</td><td>${esc(m.now)}</td></tr>`).join('');
+  $('memory').innerHTML = (d.memory || []).map(m => `<tr><td>${esc(m.part)}</td><td class="size">${size(m.size)}</td><td>${esc(m.id)}</td><td>${esc(m.now)}</td></tr>`).join('');
   $('parts').textContent = 'Flash partitions: ' + (d.partitions || []).map(p =>
     `${p.label} ${size(p.size)} at 0x${p.offset.toString(16)}`).join(', ');
   const bat = d.battery || {};
