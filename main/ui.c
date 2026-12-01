@@ -3,11 +3,12 @@
 // refresh timer shows what came back.
 //
 // Made for fingers on a 1.54" screen: four rows a page, each the full width and 50 px tall,
-// under a slim heading. Swipe up / down for the next / previous page, swipe right (or tap the
-// heading's left end) to go back, tap a row to open or play it. A long press opens a number pad
-// in Live TV and in a folder of 20+ items that each start with a number of their own. One object
-// over the whole screen takes every touch and works out what it was from the points: a swipe
-// moves over SWIPE_PX within SWIPE_MS, a tap less than TAP_PX.
+// under a slim heading (on the AMOLEDs six rounded cards). Swipe up / down for the next /
+// previous page, swipe right (or tap the heading's left end) to go back, tap a row to open or
+// play it. A long press opens a number pad in Live TV and in a folder of 20+ items that each
+// start with a number of their own. One object over the whole screen takes every touch and
+// works out what it was from the points: a swipe moves over SWIPE_PX within SWIPE_MS, a tap
+// less than TAP_PX.
 
 #include "ui.h"
 
@@ -55,20 +56,24 @@ static int s_bright = 80, s_dim_s = 60, s_off_min = 5;
 static int s_saver = UI_SAVER_CLOCK, s_clock_bright = 20;
 static int s_level = -1; // the backlight's level now (-1: not set yet)
 static int s_rows = 4, s_head_h = 32;
+// The AMOLEDs (all about 315 px an inch, against the 1.54's 220): rows as rounded cards with
+// their titles on up to two lines, sized for the panel's density rather than the 1.54's layout
+// stretched to its width.
+static bool s_cards;
+static int s_px = 100; // PX()'s scale, in percent
 // When a page was asked for while the one before stays on the screen (0: none). Blanking the
 // rows for the bridge's answer made the screen flash dark on every page turn; "Loading..."
 // only shows when the answer is slow.
 static volatile int64_t s_loading_us;
 #define LOADING_SHOW_US 500000
 
-// Sizes are laid out for the 1.54's 240 px wide panel; PX() scales them to this panel's width,
-// so a bigger, denser panel shows the same layout at about the same size on the glass.
-#define PX(v)    ((v) * LCD_W / 240)
-#define HEAD_H   s_head_h                   // PX(32); on a tall panel as tall as a row
-#define HEAD_DY  ((HEAD_H - PX(32)) / 2)    // what centres the heading's parts in a taller one
+// Sizes are laid out for the 1.54's 240 px wide panel; PX() scales them by the panel's density
+// (130 % on the AMOLEDs), so every AMOLED shows them at the same size on the glass.
+#define PX(v)    ((v) * s_px / 100)
+#define HEAD_H   s_head_h                   // PX(32); 48 on the AMOLEDs
 #define ROWS_MAX 6
-#define ROWS     s_rows                     // rows a page: 4 on the 1.54, 6 on the taller AMOLED
-#define ROW_H    ((LCD_H - HEAD_H) / ROWS)  // 52 on the 1.54
+#define ROWS     s_rows                     // rows a page: 4 on the 1.54, 6 on the AMOLEDs
+#define ROW_H    ((LCD_H - HEAD_H) / ROWS)  // 52 on the 1.54; on the AMOLEDs a card and the gap under it
 #define PR(v)    ((v) * ROW_H / 52)         // inside a row: scaled to the row's height
 #define PAD_H    ((LCD_H - HEAD_H) / 4)     // the number pad's 4 rows of keys
 #define BACK_W   PX(60)                     // the heading's left end goes back
@@ -124,6 +129,7 @@ static bool s_batt_shown;
 static lv_obj_t *s_row[ROWS_MAX], *s_row_icon[ROWS_MAX], *s_row_text[ROWS_MAX];
 static lv_obj_t *s_row_cap[ROWS_MAX]; // the Version page's names, over their values in s_row_text
 static lv_obj_t *s_row_new[ROWS_MAX]; // a dot on a recording nobody has watched (upnp:playbackCount 0)
+static lv_obj_t *s_row_meta[ROWS_MAX], *s_row_bar[ROWS_MAX]; // a card's line under its title, and how far it was watched
 static lv_obj_t *s_note;       // a message in place of the rows
 static lv_obj_t *s_pad;        // the number pad's grid
 static lv_obj_t *s_cal;        // the touch test's target
@@ -190,6 +196,7 @@ static int64_t s_bat_at;
 
 static void rebuild(void);
 static void head_fit(void);
+static void card_text(int i, const char *cap, const char *title, bool clip, const char *meta, uint32_t meta_color, int pct);
 
 // Montserrat (LVGL's symbols) in the size nearest v px scaled: 14, 20 or 28 are built in
 static const lv_font_t *sym(int v)
@@ -205,7 +212,8 @@ static lv_font_t *ttf(int size)
         return (lv_font_t *)&lv_font_montserrat_14;
     }
     // LVGL's symbols (wifi, folder, play) live in the built-in Montserrat fonts
-    f->fallback = size >= 26 ? &lv_font_montserrat_28 : size >= 20 ? &lv_font_montserrat_20 : &lv_font_montserrat_14;
+    f->fallback = size >= 30 ? &lv_font_montserrat_30 : size >= 26 ? &lv_font_montserrat_28
+                : size >= 24 ? &lv_font_montserrat_24 : size >= 20 ? &lv_font_montserrat_20 : &lv_font_montserrat_14;
     return f;
 }
 
@@ -226,7 +234,7 @@ static lv_obj_t *box(lv_obj_t *parent, int x, int y, int w, int h, uint32_t bg)
     lv_obj_set_size(b, w, h);
     lv_obj_set_style_bg_color(b, lv_color_hex(bg), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(b, PX(8), 0);
+    lv_obj_set_style_radius(b, s_cards ? 16 : PX(8), 0);
     lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     return b;
 }
@@ -906,16 +914,25 @@ static void make_overlays(const char *title, bool live)
         int cw = LCD_W / 3, chh = LCD_H / 3; // the whole screen: square on the 1.54
         lv_obj_t *c = box(g, (i % 3) * cw + 2, (i / 3) * chh + 2, cw - 4, chh - 4,
                           i == 4 ? 0x5a1f1f : i == 7 ? 0x000000 : C_PANEL);
-        lv_obj_t *l = label(c, i == 7 ? f14 : f18, on ? C_TEXT : C_DIM);
+        lv_obj_t *l = label(c, i == 7 ? f14 : s_cards ? f22 : f18, on ? C_TEXT : C_DIM);
         lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);
+        const char *text = s_seekable && (i == 3 || i == 5) ? (i == 3 ? LV_SYMBOL_PREV "\n30 s" : LV_SYMBOL_NEXT "\n30 s")
+                                                              : cells[i]; // volume: the keys
+        if (s_cards && i != 7) {
+            // the symbol at its own size over the word
+            lv_obj_t *sy = label(c, &lv_font_montserrat_30, on ? C_TEXT : C_DIM);
+            lv_label_set_text_fmt(sy, "%.*s", (int)(strchr(text, '\n') - text), text);
+            lv_obj_align(sy, LV_ALIGN_CENTER, 0, -18);
+            lv_label_set_text(l, strchr(text, '\n') + 1);
+            lv_obj_align(l, LV_ALIGN_CENTER, 0, 22);
+            continue;
+        }
         if (i == 7) {
             lv_obj_set_width(l, LCD_W / 3 - 4);
             lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
             lv_label_set_text(l, title);
-        } else if (s_seekable && (i == 3 || i == 5)) {
-            lv_label_set_text(l, i == 3 ? LV_SYMBOL_PREV "\n30 s" : LV_SYMBOL_NEXT "\n30 s"); // volume: the keys
         } else {
-            lv_label_set_text(l, cells[i]);
+            lv_label_set_text(l, text);
         }
         lv_obj_center(l);
     }
@@ -1973,11 +1990,54 @@ static void note(const char *text, uint32_t color)
     show(s_note, true);
 }
 
+static const char *row_symbol(const cd_entry_t *e)
+{
+    return at_local() || !strcmp(e->id, SETTINGS_ID) ? LV_SYMBOL_SETTINGS
+         : e->container ? LV_SYMBOL_DIRECTORY : e->live ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_VIDEO;
+}
+
+// Row i as a card: a setting's value under its name ("Picture" over "16:9"), a recording's
+// length under its title, with how far it was watched when it resumes ("13/24 min")
+static void card_entry(int i, const cd_entry_t *e, const char *cap, const char *title, bool clip)
+{
+    char name[sizeof(e->title)], meta[24];
+    const char *value = NULL;
+    uint32_t color = C_DIM;
+    int pct = -1;
+    if (!strncmp(e->id, "#set", 4) && strstr(title, ": ")) {
+        strlcpy(name, title, sizeof(name));
+        char *p = strstr(name, ": ");
+        *p = '\0';
+        title = name;
+        value = p + 2;
+        color = C_ACCENT;
+    } else if (!e->container && !e->live && e->duration_s > 0) {
+        int d = (e->duration_s + 30) / 60;
+        if (e->last_pos_s >= RESUME_MIN_S && e->last_pos_s < e->duration_s - RESUME_END_S) {
+            snprintf(meta, sizeof(meta), "%d/%d min", e->last_pos_s / 60, d ? d : 1);
+            pct = e->last_pos_s * 100 / e->duration_s;
+        } else {
+            snprintf(meta, sizeof(meta), "%d min", d ? d : 1);
+        }
+        value = meta;
+    }
+    card_text(i, cap, title, clip, value, color, pct);
+    show(s_row_new[i], !at_local() && !e->container && !e->live && e->play_count == 0);
+    lbl(s_row_icon[i], row_symbol(e));
+    lv_obj_set_style_bg_color(s_row[i], lv_color_hex(C_PANEL), 0);
+    show(s_row[i], true);
+}
+
 // With no bridge to list, the top level still offers Settings, in its last row, under the note:
 // Web control starts read-only, so the web page can't set the bridge's address until it's changed.
 static void note_settings_row(void)
 {
     int i = ROWS - 1;
+    if (s_cards) {
+        lv_label_set_long_mode(s_row_text[i], LV_LABEL_LONG_DOT);
+        card_entry(i, &s_settings_entry, NULL, s_settings_entry.title, false);
+        return;
+    }
     show(s_row_cap[i], false);
     show(s_row_new[i], false);
     lv_obj_set_style_text_font(s_row_text[i], f22, 0);
@@ -2180,10 +2240,23 @@ static void rebuild(void)
         char *value = two ? strchr(text, '\n') : NULL;
         if (value) {
             *value++ = '\0';
-            lbl(s_row_cap[i], text);
+            if (!s_cards) {
+                lbl(s_row_cap[i], text);
+            }
+        }
+        bool scrolling = s_scroll_timer && s_scroll_label == s_row_text[i];
+        if (s_cards) {
+            if (!scrolling) {
+                lv_label_set_long_mode(s_row_text[i], name ? LV_LABEL_LONG_CLIP : LV_LABEL_LONG_DOT);
+            }
+            card_entry(i, e, value ? text : NULL, value ? value : text, name);
+            if (name && value && s_version_opened) {
+                s_version_opened = false;
+                scroll_once(s_row_text[i], value, LV_LABEL_LONG_CLIP);
+            }
+            continue;
         }
         show(s_row_cap[i], value != NULL);
-        bool scrolling = s_scroll_timer && s_scroll_label == s_row_text[i];
         lv_obj_set_style_text_font(s_row_text[i], value ? f18 : f22, 0);
         if (!scrolling) {
             lv_label_set_long_mode(s_row_text[i], name ? LV_LABEL_LONG_CLIP : LV_LABEL_LONG_DOT);
@@ -2196,9 +2269,7 @@ static void rebuild(void)
             scroll_once(s_row_text[i], value, LV_LABEL_LONG_CLIP);
         }
         show(s_row_new[i], !at_local() && !e->container && !e->live && e->play_count == 0);
-        lbl(s_row_icon[i], at_local() ? LV_SYMBOL_SETTINGS
-                           : !strcmp(e->id, SETTINGS_ID) ? LV_SYMBOL_SETTINGS
-                           : e->container ? LV_SYMBOL_DIRECTORY : e->live ? LV_SYMBOL_EYE_OPEN : LV_SYMBOL_VIDEO);
+        lbl(s_row_icon[i], row_symbol(e));
         lv_obj_set_style_bg_color(s_row[i], lv_color_hex(C_PANEL), 0);
         show(s_row[i], true);
     }
@@ -2215,27 +2286,34 @@ static int text_w(lv_obj_t *l)
     return lv_text_get_width(t, strlen(t), lv_obj_get_style_text_font(l, 0), 0);
 }
 
+// Where a label on the heading's right end goes: centred on an AMOLED's, at the 1.54's place on it
+static int head_y(lv_obj_t *l)
+{
+    return s_cards ? (HEAD_H - lv_font_get_line_height(lv_obj_get_style_text_font(l, 0))) / 2 : PX(9);
+}
+
 // The heading's right end, from the right: Wi-Fi, the battery, the page number, each as wide as
 // what it says now; the title takes the rest. It starts after the back arrow, or without one
 // at the left edge, where the arrow would be.
 static void head_fit(void)
 {
-    int left = lv_obj_has_flag(s_head_back, LV_OBJ_FLAG_HIDDEN) ? PX(8) : PX(34);
+    bool back = !lv_obj_has_flag(s_head_back, LV_OBJ_FLAG_HIDDEN);
+    int left = s_cards ? (back ? 40 : 16) : back ? PX(34) : PX(8);
     if (lv_obj_get_style_x(s_head, 0) != left) {
         lv_obj_set_x(s_head, left);
     }
-    int r = PX(6) + text_w(s_wifi) + PX(4), y = PX(9) + HEAD_DY;
+    int r = (s_cards ? 12 + 8 : PX(6) + PX(4)) + text_w(s_wifi), gap = s_cards ? 10 : PX(6);
     if (s_batt_shown) {
         int bw = text_w(s_batt) + 2;
         lv_obj_set_width(s_batt, bw);
-        lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -r, y);
-        r += bw + PX(6);
+        lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -r, head_y(s_batt));
+        r += bw + gap;
     }
     if (lv_label_get_text(s_pageno)[0]) {
         int pw = text_w(s_pageno) + 2;
         lv_obj_set_width(s_pageno, pw);
-        lv_obj_align(s_pageno, LV_ALIGN_TOP_RIGHT, -r, y);
-        r += pw + PX(6);
+        lv_obj_align(s_pageno, LV_ALIGN_TOP_RIGHT, -r, head_y(s_pageno));
+        r += pw + gap;
     }
     int w = LCD_W - left - r;
     if (lv_obj_get_style_width(s_head, 0) != w) {
@@ -2264,8 +2342,8 @@ static void battery_line(void)
     }
     if (shown) {
         char text[24];
-        if (s_rows > 4) {
-            // the tall heading's title is in the rows' larger font: the symbol alone leaves it room
+        if (s_cards) {
+            // the symbol alone leaves the title room
             snprintf(text, sizeof(text), "%s%s", s_bat.charging ? LV_SYMBOL_CHARGE : "", battery_symbol(s_bat.percent));
         } else if (s_bat.charging) {
             snprintf(text, sizeof(text), LV_SYMBOL_CHARGE "%d%%%s", s_bat.percent, battery_symbol(s_bat.percent));
@@ -2303,7 +2381,7 @@ static void build_clock(void)
     lv_obj_add_flag(s_clock, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(s_clock, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(s_clock, clock_touch, LV_EVENT_PRESSED, NULL);
-    s_clock_lbl = label(s_clock, ttf(PX(64)), C_DIM);
+    s_clock_lbl = label(s_clock, ttf(64 * LCD_W / 240), C_DIM);
     lv_obj_add_flag(s_clock, LV_OBJ_FLAG_HIDDEN);
 }
 
@@ -2483,30 +2561,123 @@ static void build_power_overlay(void)
     lv_obj_add_flag(s_power, LV_OBJ_FLAG_HIDDEN);
 }
 
-static void build_screen(lv_obj_t *scr)
+// The AMOLEDs' heading and cards: CARD_GAP between the cards, the icon ICON_W px wide at the left
+#define CARD_GAP 4
+#define ICON_W   32
+#define TEXT_X   (14 + ICON_W + 12)
+
+static void build_cards(lv_obj_t *scr)
+{
+    // the heading: back at the left end, the folder's name, the page, the battery, Wi-Fi
+    s_head_back = label(scr, &lv_font_montserrat_24, C_ACCENT);
+    lv_label_set_text(s_head_back, LV_SYMBOL_LEFT);
+    lv_obj_align(s_head_back, LV_ALIGN_TOP_LEFT, 12, (HEAD_H - lv_font_get_line_height(&lv_font_montserrat_24)) / 2);
+    s_head = label(scr, f22, C_ACCENT);
+    lv_obj_set_size(s_head, LCD_W - 40 - 90, lv_font_get_line_height(f22));
+    lv_label_set_long_mode(s_head, LV_LABEL_LONG_DOT);
+    lv_obj_align(s_head, LV_ALIGN_TOP_LEFT, 40, (HEAD_H - lv_font_get_line_height(f22)) / 2);
+    s_pageno = label(scr, f14, C_DIM);
+    lv_label_set_long_mode(s_pageno, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(s_pageno, LV_TEXT_ALIGN_RIGHT, 0);
+    s_wifi = label(scr, &lv_font_montserrat_20, C_DIM);
+    lv_label_set_text(s_wifi, LV_SYMBOL_WIFI);
+    lv_obj_align(s_wifi, LV_ALIGN_TOP_RIGHT, -12, (HEAD_H - lv_font_get_line_height(&lv_font_montserrat_20)) / 2);
+    s_batt = label(scr, f22, C_TEXT); // the battery's symbol (Montserrat's, under DejaVu)
+    lv_label_set_long_mode(s_batt, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(s_batt, LV_TEXT_ALIGN_RIGHT, 0);
+    lv_obj_add_flag(s_batt, LV_OBJ_FLAG_HIDDEN);
+
+    int h = ROW_H - CARD_GAP, w = LCD_W - 12, ih = lv_font_get_line_height(&lv_font_montserrat_28);
+    for (int i = 0; i < ROWS_MAX; i++) {
+        s_row[i] = box(scr, 6, HEAD_H + i * ROW_H, w, h, C_PANEL);
+        s_row_icon[i] = label(s_row[i], &lv_font_montserrat_28, C_ACCENT);
+        lv_obj_align(s_row_icon[i], LV_ALIGN_LEFT_MID, 14, 0);
+        s_row_new[i] = box(s_row[i], 14 + ICON_W - 9, (h - ih) / 2 - 3, 12, 12, C_WARN); // the icon's corner
+        lv_obj_set_style_radius(s_row_new[i], LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_color(s_row_new[i], lv_color_hex(C_PANEL), 0);
+        lv_obj_set_style_border_width(s_row_new[i], 2, 0);
+        lv_obj_add_flag(s_row_new[i], LV_OBJ_FLAG_HIDDEN);
+        s_row_cap[i] = label(s_row[i], f18, C_DIM);
+        s_row_text[i] = label(s_row[i], f22, C_TEXT);
+        s_row_meta[i] = label(s_row[i], f14, C_DIM);
+        lv_obj_t *l[3] = {s_row_cap[i], s_row_text[i], s_row_meta[i]};
+        for (int k = 0; k < 3; k++) {
+            lv_obj_set_width(l[k], w - TEXT_X - 12);
+            lv_label_set_long_mode(l[k], LV_LABEL_LONG_DOT);
+            lv_obj_set_x(l[k], TEXT_X);
+        }
+        s_row_bar[i] = lv_bar_create(s_row[i]);
+        lv_obj_set_size(s_row_bar[i], 140, 4);
+        lv_obj_set_x(s_row_bar[i], TEXT_X);
+        lv_bar_set_range(s_row_bar[i], 0, 100);
+        lv_obj_set_style_bg_color(s_row_bar[i], lv_color_hex(0x3a434d), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(s_row_bar[i], lv_color_hex(C_ACCENT), LV_PART_INDICATOR);
+        lv_obj_add_flag(s_row_cap[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_row_meta[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_row_bar[i], LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(s_row[i], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+// A card's text, as one block centred on it: cap (NULL: none) small over the title, the title on
+// up to two lines (one when clip, for a label that scrolls), and under them meta (NULL: none) and
+// a bar for how far it was watched (pct < 0: none).
+static void card_text(int i, const char *cap, const char *title, bool clip, const char *meta, uint32_t meta_color, int pct)
+{
+    int w = lv_obj_get_style_width(s_row_text[i], 0), lh = lv_font_get_line_height(f22);
+    int ch = cap ? lv_font_get_line_height(f18) : 0, mh = meta ? 2 + lv_font_get_line_height(f14) : 0;
+    int lines = 1, room = ROW_H - CARD_GAP - 6 - ch - mh - (pct >= 0 ? 8 : 0);
+    if (!clip && room >= 2 * lh) { // a second line when it fits over the line under it
+        lv_point_t sz;
+        lv_text_get_size(&sz, title, f22, 0, 0, w, LV_TEXT_FLAG_NONE);
+        lines = sz.y > lh ? 2 : 1;
+    }
+    int y = (ROW_H - CARD_GAP - ch - lines * lh - mh - (pct >= 0 ? 8 : 0)) / 2;
+    show(s_row_cap[i], cap != NULL);
+    if (cap) {
+        lbl(s_row_cap[i], cap);
+        lv_obj_set_y(s_row_cap[i], y);
+    }
+    lv_obj_set_height(s_row_text[i], lines * lh);
+    lv_obj_set_y(s_row_text[i], y + ch);
+    lbl(s_row_text[i], title);
+    show(s_row_meta[i], meta != NULL);
+    if (meta) {
+        lbl(s_row_meta[i], meta);
+        lcolor(s_row_meta[i], meta_color);
+        lv_obj_set_y(s_row_meta[i], y + ch + lines * lh + 2);
+    }
+    show(s_row_bar[i], pct >= 0);
+    if (pct >= 0) {
+        lv_bar_set_value(s_row_bar[i], pct, LV_ANIM_OFF);
+        lv_obj_set_y(s_row_bar[i], y + ch + lines * lh + mh + 4);
+    }
+}
+
+// The 1.54's heading and rows
+static void build_list(lv_obj_t *scr)
 {
     // the heading: back at the left end, the folder's name, the page, the battery, Wi-Fi
     s_head_back = label(scr, sym(20), C_ACCENT);
     lv_label_set_text(s_head_back, LV_SYMBOL_LEFT);
-    lv_obj_align(s_head_back, LV_ALIGN_TOP_LEFT, PX(8), PX(6) + HEAD_DY);
-    bool tall = s_rows > 4; // a heading as tall as a row: the rows' font for the title
-    s_head = label(scr, tall ? f22 : f18, C_ACCENT);
-    lv_obj_set_size(s_head, LCD_W - PX(34 + 70), tall ? PX(28) : PX(24));
+    lv_obj_align(s_head_back, LV_ALIGN_TOP_LEFT, PX(8), PX(6));
+    s_head = label(scr, f18, C_ACCENT);
+    lv_obj_set_size(s_head, LCD_W - PX(34 + 70), PX(24));
     lv_label_set_long_mode(s_head, LV_LABEL_LONG_DOT);
-    lv_obj_align(s_head, LV_ALIGN_TOP_LEFT, PX(34), tall ? (HEAD_H - PX(28)) / 2 : PX(7));
+    lv_obj_align(s_head, LV_ALIGN_TOP_LEFT, PX(34), PX(7));
     s_pageno = label(scr, f14, C_DIM);
     lv_obj_set_width(s_pageno, PX(50));
     lv_label_set_long_mode(s_pageno, LV_LABEL_LONG_CLIP); // "12/67" on one line, never wrapped
     lv_obj_set_style_text_align(s_pageno, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(s_pageno, LV_ALIGN_TOP_RIGHT, -PX(26), PX(9) + HEAD_DY);
+    lv_obj_align(s_pageno, LV_ALIGN_TOP_RIGHT, -PX(26), PX(9));
     s_wifi = label(scr, sym(14), C_DIM);
     lv_label_set_text(s_wifi, LV_SYMBOL_WIFI);
-    lv_obj_align(s_wifi, LV_ALIGN_TOP_RIGHT, -PX(6), PX(9) + HEAD_DY);
+    lv_obj_align(s_wifi, LV_ALIGN_TOP_RIGHT, -PX(6), PX(9));
     s_batt = label(scr, f14, C_TEXT); // "87%" and the battery's symbol (DejaVu, then Montserrat's)
     lv_obj_set_width(s_batt, PX(60)); // "100%" and the symbol
     lv_label_set_long_mode(s_batt, LV_LABEL_LONG_CLIP); // one line, never wrapped under the heading
     lv_obj_set_style_text_align(s_batt, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -PX(24), PX(9) + HEAD_DY);
+    lv_obj_align(s_batt, LV_ALIGN_TOP_RIGHT, -PX(24), PX(9));
     lv_obj_add_flag(s_batt, LV_OBJ_FLAG_HIDDEN);
 
     for (int i = 0; i < ROWS_MAX; i++) {
@@ -2533,6 +2704,11 @@ static void build_screen(lv_obj_t *scr)
         lv_obj_add_flag(s_row_cap[i], LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(s_row[i], LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+static void build_screen(lv_obj_t *scr)
+{
+    s_cards ? build_cards(scr) : build_list(scr);
     s_note = label(scr, f18, C_DIM);
     lv_obj_set_width(s_note, LCD_W - PX(16));
     lv_label_set_long_mode(s_note, LV_LABEL_LONG_WRAP);
@@ -2624,13 +2800,17 @@ void ui_start(void)
     s_requests = xQueueCreate(4, sizeof(request_t));
     s_ctl = xQueueCreate(8, sizeof(ctl_t));
     strcpy(s_stack[0].id, "0");
-    // as many rows as fit at about 64 px each (a comfortable finger), 4 to 6; with more than 4,
-    // the heading takes a row's height too
-    s_head_h = PX(32);
-    s_rows = (LCD_H - s_head_h) / 64;
-    s_rows = s_rows < 4 ? 4 : s_rows > ROWS_MAX ? ROWS_MAX : s_rows;
-    if (s_rows > 4) {
-        s_head_h = LCD_H / (s_rows + 1);
+    // the AMOLEDs: as many cards as fit at about 66 px each, 4 to 6, under a 48 px heading
+    s_px = LCD_W * 100 / 240;
+    s_cards = board_info()->id != BOARD_LCD154;
+    if (s_cards) {
+        s_px = 130;
+        s_head_h = 48;
+        s_rows = (LCD_H - s_head_h) / 66;
+        s_rows = s_rows < 4 ? 4 : s_rows > ROWS_MAX ? ROWS_MAX : s_rows;
+    } else {
+        s_head_h = PX(32);
+        s_rows = 4;
     }
     cal_load();
     display_load();
@@ -2660,14 +2840,13 @@ void ui_start(void)
     }
 
     lvgl_port_lock(0);
-    // text as tall as the rows make room for, as on the 1.54: scaled by the width, a 480 px
-    // panel's six rows cut off half a title
-    f14 = ttf(PR(14));
-    f18 = ttf(PR(18));
-    f22 = ttf(PR(22));
-    f28 = ttf(PR(28));
+    // the AMOLEDs: text at a size of its own, smaller than the 1.54's on the glass, and black around the cards
+    f14 = ttf(s_cards ? 14 : PR(14));
+    f18 = ttf(s_cards ? 16 : PR(18));
+    f22 = ttf(s_cards ? 19 : PR(22));
+    f28 = ttf(s_cards ? 30 : PR(28));
     lv_obj_t *scr = lv_screen_active();
-    lv_obj_set_style_bg_color(scr, lv_color_hex(C_BG), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(s_cards ? 0x000000 : C_BG), 0);
     lv_obj_set_style_text_color(scr, lv_color_hex(C_TEXT), 0);
     lv_obj_remove_flag(scr, LV_OBJ_FLAG_SCROLLABLE);
     build_screen(scr);
