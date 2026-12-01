@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The web page warns when the board name looks like an address (a colon, or more than one
+  dot): it belongs in Bridge address.
+
 ## v0.10.0 (2026-12-01)
 
 - The Waveshare ESP32-S3-Touch-AMOLED-2.16 (480x480, CO5300 and CST9220): the same image runs

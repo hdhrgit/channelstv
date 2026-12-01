@@ -53,6 +53,7 @@
   <label for="name">Board name</label>
   <input id="name" maxlength="32" placeholder="empty: the bridge's name" autocomplete="off">
   <div class="hint">Shown at the top of the board's screen, to tell boards apart.</div>
+  <div class="hint bad" id="namewarn" hidden>That looks like an address: it goes in Bridge address.</div>
   <label for="bridge">Bridge address</label>
   <input id="bridge" placeholder="empty: find it on the network" autocomplete="off">
   <div class="hint">An IP or host name, with :port if it isn't 8200. Leave it empty to find the bridge automatically.</div>
@@ -170,7 +171,7 @@ async function refresh() {
       $('volume').value = s.volume;
       $('volv').textContent = s.volume + '%';
       fetch('/api/rotation').then(r => r.json()).then(r => $('rotation').value = String(r.setting)).catch(() => {});
-      fetch('/api/settings').then(r => r.json()).then(r => { $('name').value = r.name || ''; document.title = r.name ? r.name + ' - channelstv' : 'channelstv'; if (r.fps !== undefined) { $('fpsrow').hidden = false; $('picfull').hidden = false; $('fps').value = String(r.fps); } $('bitrate').value = String(r.bitrate ?? 'auto'); bitrateWarn(); $('brightness').value = String(r.brightness); $('dim').value = String(r.dim); $('off').value = String(r.off); $('saver').value = r.saver; $('clockbright').value = String(r.clockbright); }).catch(() => {});
+      fetch('/api/settings').then(r => r.json()).then(r => { $('name').value = r.name || ''; document.title = r.name ? r.name + ' - channelstv' : 'channelstv'; if (r.fps !== undefined) { $('fpsrow').hidden = false; $('picfull').hidden = false; $('fps').value = String(r.fps); } $('bitrate').value = String(r.bitrate ?? 'auto'); bitrateWarn(); nameWarn(); $('brightness').value = String(r.brightness); $('dim').value = String(r.dim); $('off').value = String(r.off); $('saver').value = r.saver; $('clockbright').value = String(r.clockbright); }).catch(() => {});
     }
   } catch (e) {
     $('status').innerHTML = '<dt>Status</dt><dd class="bad">the board doesn\'t answer</dd>';
@@ -179,6 +180,8 @@ async function refresh() {
 
 function bitrateWarn() { $('bitratewarn').hidden = !(Number($('bitrate').value) > 700); }
 $('bitrate').onchange = bitrateWarn;
+function nameWarn() { const v = $('name').value; $('namewarn').hidden = !(v.includes(':') || v.split('.').length > 2); }
+$('name').oninput = nameWarn;
 $('volume').oninput = () => $('volv').textContent = $('volume').value + '%';
 $('save').onclick = async () => {
   const q = new URLSearchParams({name: $('name').value.trim(), bridge: $('bridge').value.trim(), picture: $('picture').value, ...($('fpsrow').hidden ? {} : {fps: $('fps').value}), bitrate: $('bitrate').value, volume: $('volume').value, brightness: $('brightness').value, dim: $('dim').value, off: $('off').value, saver: $('saver').value, clockbright: $('clockbright').value});
