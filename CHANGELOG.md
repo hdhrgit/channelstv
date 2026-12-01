@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.10.0 (2026-12-01)
 
 - The Waveshare ESP32-S3-Touch-AMOLED-2.16 (480x480, CO5300 and CST9220): the same image runs
   on it, told apart from the AMOLED-2.06 by its touch chip. Its panel's tearing-effect line
