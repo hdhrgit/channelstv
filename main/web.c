@@ -393,6 +393,18 @@ static esp_err_t settings(httpd_req_t *req)
     if (clock_bright >= 0) {
         ui_set_clock_brightness(clock_bright);
     }
+    static const char *const texts[] = {"small", "medium", "large"};
+    if (query_str(req, "text", v, sizeof(v))) {
+        for (int i = 0; i < 3; i++) {
+            if (!strcmp(v, texts[i])) {
+                ui_set_text(i);
+            }
+        }
+    }
+    int rows = query_int(req, "rows", -1);
+    if (rows >= 0) {
+        ui_set_rows(rows);
+    }
     cJSON *root = cJSON_CreateObject();
     cJSON_AddStringToObject(root, "bridge", bridge_override());
     cJSON_AddStringToObject(root, "name", bridge_board_name());
@@ -428,6 +440,10 @@ static esp_err_t settings(httpd_req_t *req)
     }
     cJSON_AddStringToObject(root, "saver", savers[ui_saver()]);
     cJSON_AddNumberToObject(root, "clockbright", ui_clock_brightness());
+    if (LCD_W * LCD_H > 240 * 240) { // the AMOLEDs' menus
+        cJSON_AddStringToObject(root, "text", texts[ui_text()]);
+        cJSON_AddNumberToObject(root, "rows", ui_rows());
+    }
     return send_json(req, root);
 }
 

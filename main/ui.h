@@ -33,6 +33,12 @@ void ui_set_saver(int saver);
 // own level or the battery's dimming). Saved.
 int ui_clock_brightness(void);
 void ui_set_clock_brightness(int percent);
+// On the AMOLEDs: the menus' text small (0), medium (1) or large (2), and their rows a page
+// (5 to 7). Saved; the menus are made again at once. Safe from any task.
+int ui_text(void);
+void ui_set_text(int size);
+int ui_rows(void);
+void ui_set_rows(int rows);
 // The power-off countdown while PWR is held: held_ms of 3000 shows "Powering off",
 // 0 hides it. Safe from any task.
 void ui_power_hold(int held_ms);

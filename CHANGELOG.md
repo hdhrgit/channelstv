@@ -7,10 +7,12 @@
   isn't wired to the ESP32, so its video is written unsynced. Its three keys work as the
   1.54's: PWR, KEY3 for VOL+ and BOOT for VOL-.
 - A menu made for the AMOLEDs' density (about 315 px an inch, the same on all three): six
-  rounded cards a page on black, the title on up to two lines in smaller, sharper text, a
-  setting's value under its name, and a recording's length under its title ("13/24 min" and a
-  bar when it resumes). The playback controls' symbols are drawn larger. Titles wrap between
-  words, not inside a date or a time. The 1.54 is unchanged.
+  rounded cards a page by default on black, the title on up to two lines in smaller, sharper
+  text, a setting's value under its name, and a recording's length under its title ("13/24
+  min" and a bar when it resumes). The playback controls' symbols are drawn larger. Titles
+  wrap between words, not inside a date or a time. Settings has Text (small, medium, large)
+  and Rows (5, 6 or 7 a page) for them, also as `text` and `rows` on `/api/settings`. The 1.54
+  is unchanged.
 - The chips page no longer calls the AMOLEDs' FT3168 touch chip missing when it only sleeps:
   it stops answering I2C some seconds after the last touch, so the page gives the ID it read
   before, with "-" for ok or missing (`"ok": null` in `/api/chips`). "Last touch" before any

@@ -61,6 +61,9 @@ static int s_rows = 4, s_head_h = 32;
 // stretched to its width.
 static bool s_cards;
 static int s_px = 100; // PX()'s scale, in percent
+// On the AMOLEDs (Settings, saved): the text small, medium or large, and the cards a page
+static int s_text = 1, s_cards_n = 6;
+static const int s_text_px[3][3] = {{13, 15, 17}, {14, 16, 19}, {15, 18, 22}}; // f14, f18, f22
 // When a page was asked for while the one before stays on the screen (0: none). Blanking the
 // rows for the bridge's answer made the screen flash dark on every page turn; "Loading..."
 // only shows when the answer is slow.
@@ -71,8 +74,8 @@ static volatile int64_t s_loading_us;
 // (130 % on the AMOLEDs), so every AMOLED shows them at the same size on the glass.
 #define PX(v)    ((v) * s_px / 100)
 #define HEAD_H   s_head_h                   // PX(32); 48 on the AMOLEDs
-#define ROWS_MAX 6
-#define ROWS     s_rows                     // rows a page: 4 on the 1.54, 6 on the AMOLEDs
+#define ROWS_MAX 7
+#define ROWS     s_rows                     // rows a page: 4 on the 1.54, 5 to 7 on the AMOLEDs
 #define ROW_H    ((LCD_H - HEAD_H) / ROWS)  // 52 on the 1.54; on the AMOLEDs a card and the gap under it
 #define PR(v)    ((v) * ROW_H / 52)         // inside a row: scaled to the row's height
 #define PAD_H    ((LCD_H - HEAD_H) / 4)     // the number pad's 4 rows of keys
@@ -196,6 +199,7 @@ static int64_t s_bat_at;
 
 static void rebuild(void);
 static void head_fit(void);
+static void make_fonts(void);
 static void card_text(int i, const char *cap, const char *title, bool clip, const char *meta, uint32_t meta_color, int pct);
 
 // Montserrat (LVGL's symbols) in the size nearest v px scaled: 14, 20 or 28 are built in
@@ -297,16 +301,16 @@ static bool settings_under_note(void)
     return s_note && !lv_obj_has_flag(s_note, LV_OBJ_FLAG_HIDDEN) && !lv_obj_has_flag(s_row[ROWS - 1], LV_OBJ_FLAG_HIDDEN);
 }
 
-enum { SET_TOUCH, SET_PICTURE, SET_FPS, SET_BITRATE, SET_ROTATION, SET_BRIGHT, SET_DIM, SET_OFF, SET_SAVER, SET_CLOCK_BRIGHT, SET_OTA, SET_WEB, SET_FIND, SET_VERSION,
-       SET_N };
+enum { SET_TOUCH, SET_PICTURE, SET_FPS, SET_BITRATE, SET_ROTATION, SET_BRIGHT, SET_DIM, SET_OFF, SET_SAVER, SET_CLOCK_BRIGHT, SET_TEXT,
+       SET_ROWS, SET_OTA, SET_WEB, SET_FIND, SET_VERSION, SET_N };
 
 // The Settings rows this board shows, in order: Frame rate only on the larger panel
-// (the 1.54 always plays 24 fps, 1:1)
+// (the 1.54 always plays 24 fps, 1:1), Text and Rows only on the AMOLEDs' cards
 static int set_rows(int *ids)
 {
     int n = 0;
     for (int k = 0; k < SET_N; k++) {
-        if (k != SET_FPS || LCD_W * LCD_H > 240 * 240) {
+        if ((k != SET_FPS || LCD_W * LCD_H > 240 * 240) && ((k != SET_TEXT && k != SET_ROWS) || s_cards)) {
             ids[n++] = k;
         }
     }
@@ -326,7 +330,7 @@ static int page_first(int page, int total)
 static void settings_rows(void)
 {
     static const char *const titles[SET_N] = {"Touch test", "Picture", "Frame rate", "Bitrate", "Rotation", "Backlight", "Dim", "Off",
-                                              "Saver", "Clock", "OTA updates", "Web control", "Find the bridge again", "Version"};
+                                              "Saver", "Clock", "Text", "Rows", "OTA updates", "Web control", "Find the bridge again", "Version"};
     static const char *const web[] = {"full", "read-only", "off"};
     static const char *const rotations[] = {"auto", "0\u00b0", "90\u00b0", "180\u00b0", "270\u00b0"};
     static const char *const savers[] = {"clock", "dim", "dark", "none"};
@@ -377,6 +381,11 @@ static void settings_rows(void)
             }
         } else if (k == SET_SAVER) {
             snprintf(e->title, sizeof(e->title), "Saver: %s", savers[s_saver]);
+        } else if (k == SET_TEXT) {
+            static const char *const sizes[] = {"small", "medium", "large"};
+            snprintf(e->title, sizeof(e->title), "Text: %s", sizes[s_text]);
+        } else if (k == SET_ROWS) {
+            snprintf(e->title, sizeof(e->title), "Rows: %d", s_cards_n);
         } else if (k == SET_CLOCK_BRIGHT) {
             snprintf(e->title, sizeof(e->title), "Clock: %d%%", s_clock_bright);
         } else {
@@ -1582,6 +1591,12 @@ static void display_load(void)
         if (nvs_get_i32(h, "clockbr", &v) == ESP_OK && v >= 10 && v <= 100) {
             s_clock_bright = v;
         }
+        if (nvs_get_i32(h, "text", &v) == ESP_OK && v >= 0 && v <= 2) {
+            s_text = v;
+        }
+        if (nvs_get_i32(h, "rows", &v) == ESP_OK && v >= 5 && v <= 7) {
+            s_cards_n = v;
+        }
         nvs_close(h);
     }
 }
@@ -1807,6 +1822,12 @@ static void activate_row(int i)
         case SET_CLOCK_BRIGHT: // 10, 20, 40, 60, 80, 100, 10, ...
             ui_set_clock_brightness(s_clock_bright >= 100 ? 10 : s_clock_bright == 10 ? 20 : s_clock_bright + 20);
             settings_rows();
+            break;
+        case SET_TEXT: // small, medium, large, small, ...
+            ui_set_text((s_text + 1) % 3);
+            break;
+        case SET_ROWS: // 5, 6, 7, 5, ...
+            ui_set_rows(s_cards_n >= 7 ? 5 : s_cards_n + 1);
             break;
         case SET_OTA:
             if (s_api_touch && !app_ota_enabled()) {
@@ -2766,6 +2787,86 @@ static void build_screen(lv_obj_t *scr)
     lv_obj_add_event_cb(s_catch, on_touch, LV_EVENT_RELEASED, NULL);
 }
 
+// the AMOLEDs: text at the size Settings chose, smaller than the 1.54's on the glass
+static void make_fonts(void)
+{
+    const int *t = s_text_px[s_text];
+    f14 = ttf(s_cards ? t[0] : PR(14));
+    f18 = ttf(s_cards ? t[1] : PR(18));
+    f22 = ttf(s_cards ? t[2] : PR(22));
+    f28 = ttf(s_cards ? 30 : PR(28));
+}
+
+// Text or Rows changed: the screen made again in the new sizes, each folder open at the page
+// that holds the first row it showed; in Settings, the one that holds setting k. Call with the
+// LVGL lock held.
+static void relayout(int k)
+{
+    for (int d = 0; d < s_depth; d++) {
+        level_t *lv = &s_stack[d];
+        int first = lv->page ? page_first(lv->page, lv->total) : 0;
+        if (d == s_depth - 1 && at_settings()) {
+            int ids[SET_N], n = set_rows(ids);
+            for (first = 0; first < n && ids[first] != k; first++) {
+            }
+        }
+        lv->page = first / s_cards_n;
+    }
+    lv_font_t *old[4] = {f14, f18, f22, f28};
+    s_rows = s_cards_n;
+    make_fonts();
+    lv_obj_set_style_text_font(s_toast, f22, 0);
+    lv_obj_set_style_text_font(s_power_lbl, f18, 0);
+    lv_obj_set_style_text_font(s_fling_lbl, f28, 0);
+    if (s_scroll_timer) {
+        lv_timer_delete(s_scroll_timer);
+        s_scroll_timer = NULL;
+    }
+    s_pressed_row = -1;
+    lv_obj_clean(lv_screen_active());
+    build_screen(lv_screen_active());
+    s_batt_shown = false; // shown again by the next refresh
+    s_head_text[0] = '\0';
+    for (int k = 0; k < 4; k++) {
+        if (old[k] != &lv_font_montserrat_14) {
+            lv_tiny_ttf_destroy(old[k]);
+        }
+    }
+    request_page();
+}
+
+int ui_text(void)
+{
+    return s_text;
+}
+
+void ui_set_text(int size)
+{
+    if (!s_cards || size < 0 || size > 2 || size == s_text || !lvgl_port_lock(1000)) {
+        return;
+    }
+    s_text = size;
+    display_save("text", size);
+    relayout(SET_TEXT);
+    lvgl_port_unlock();
+}
+
+int ui_rows(void)
+{
+    return s_cards ? s_cards_n : ROWS;
+}
+
+void ui_set_rows(int rows)
+{
+    if (!s_cards || rows < 5 || rows > 7 || rows == s_cards_n || !lvgl_port_lock(1000)) {
+        return;
+    }
+    s_cards_n = rows;
+    display_save("rows", rows);
+    relayout(SET_ROWS);
+    lvgl_port_unlock();
+}
+
 // The panel keeps its own way up: LVGL draws the screen upright, and each block it hands over
 // is turned in its own buffer, with its area, on the way to the panel.
 static lv_display_flush_cb_t s_port_flush;
@@ -2800,20 +2901,19 @@ void ui_start(void)
     s_requests = xQueueCreate(4, sizeof(request_t));
     s_ctl = xQueueCreate(8, sizeof(ctl_t));
     strcpy(s_stack[0].id, "0");
-    // the AMOLEDs: as many cards as fit at about 66 px each, 4 to 6, under a 48 px heading
+    cal_load();
+    display_load();
+    // the AMOLEDs: 5 to 7 cards (Settings) under a 48 px heading
     s_px = LCD_W * 100 / 240;
     s_cards = board_info()->id != BOARD_LCD154;
     if (s_cards) {
         s_px = 130;
         s_head_h = 48;
-        s_rows = (LCD_H - s_head_h) / 66;
-        s_rows = s_rows < 4 ? 4 : s_rows > ROWS_MAX ? ROWS_MAX : s_rows;
+        s_rows = s_cards_n;
     } else {
         s_head_h = PX(32);
         s_rows = 4;
     }
-    cal_load();
-    display_load();
     lvgl_port_cfg_t port = ESP_LVGL_PORT_INIT_CONFIG();
     port.task_affinity = 0;
     port.task_stack = 8192;
@@ -2841,10 +2941,7 @@ void ui_start(void)
 
     lvgl_port_lock(0);
     // the AMOLEDs: text at a size of its own, smaller than the 1.54's on the glass, and black around the cards
-    f14 = ttf(s_cards ? 14 : PR(14));
-    f18 = ttf(s_cards ? 16 : PR(18));
-    f22 = ttf(s_cards ? 19 : PR(22));
-    f28 = ttf(s_cards ? 30 : PR(28));
+    make_fonts();
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(s_cards ? 0x000000 : C_BG), 0);
     lv_obj_set_style_text_color(scr, lv_color_hex(C_TEXT), 0);
