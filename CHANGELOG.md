@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.10.1 (2026-12-02)
 
 - The web page warns when the board name looks like an address (a colon, or more than one
   dot): it belongs in Bridge address.
