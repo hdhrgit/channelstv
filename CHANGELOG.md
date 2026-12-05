@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- When the sound runs dry while playing (a stall upstream, or hours of the speaker's clock
+  running a little ahead of the broadcast's), it waits for a few seconds in hand again, with
+  the picture held and "Buffering..." under it. Before, it carried on hand to mouth and the
+  picture came in too late to show anything but its keyframes: about 1 fps for good, and
+  `/api/screen` mostly answered "no frame". `/api/tv` counts these as `rebuffers`.
+
 ## v0.10.1 (2026-12-02)
 
 - The web page warns when the board name looks like an address (a colon, or more than one

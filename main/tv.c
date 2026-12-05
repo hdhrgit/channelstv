@@ -83,6 +83,8 @@ static volatile bool s_live;         // a live channel: catching up and trimming
 static volatile int32_t s_frame_us = 41667; // a frame's time, from the PTS: the draw task's "late" limit
 static volatile bool s_preroll_done; // the first frame is up and the decoder is ahead: the sound may start
 static volatile int s_pend_ms;       // sound held back so far
+static int64_t s_rebuffer_us;        // when the sound ran dry and started waiting again, 0 if not
+static uint32_t s_rebuffers;
 static int64_t s_start_us;           // when this playback was asked for
 static int s_first_ms;               // from then to the first picture on the screen
 static int64_t s_late_sum_ms;        // shown frames: how far the clock was past their time
@@ -539,6 +541,9 @@ typedef struct {
                                   // under it: started with only a second in hand, live TV
                                   // stalled a few times in its first minutes, until the gaps
                                   // in the bridge's delivery had built up a cushion
+#define REBUFFER_BELOW_MS 200     // less than this in hand once the sound has started: it ran
+                                  // dry (the speaker's ~80 ms of DMA count, so playing hand to
+                                  // mouth shows as 60-100 ms)
 #define LEAD_MS 6000              // how far the demuxer may run ahead of the sound being heard:
                                   // a burst from the server then waits in the ring (and TCP)
                                   // instead of taking core 0 from the decoder
@@ -1005,6 +1010,23 @@ static void latency(demux_t *dm, int64_t now)
     }
     s_lat_ms = lat;
     s_lat_min_ms = lo;
+    if (lat < REBUFFER_BELOW_MS && dm->ts.apid && player_pipe_open(s_audio_gen)) {
+        // the sound ran dry: a stall, or hours of the speaker's clock running a little faster than
+        // the broadcast's. Carried on from there it plays hand to mouth, and the picture, which
+        // comes in a little behind the sound it belongs to, is late for good: only its keyframes
+        // were shown, about 1 fps for the rest of the night (and /api/screen timed out). So the
+        // sound waits for a cushion again, as at the start, with the picture held.
+        ESP_LOGW(TAG, "%d ms in hand: the sound waits for a cushion again", (int)lat);
+        s_rebuffers++;
+        s_rebuffer_us = esp_timer_get_time();
+        s_pend_ms = 0;
+        s_banner = s_banner_buf;
+        s_banner_want = true;
+        s_trim = false;
+        s_preroll_done = false;
+        next_at = 0;
+        return;
+    }
     s_trim = s_live && lat > TARGET_MS && lo > TARGET_MS && filled == LAT_SLOTS && !stream_catching_up(s_src);
     if (s_catch_epoch == -2) { // the catch-up just finished: what it threw away, in time
         s_catch_skipped_ms = stream_caught_up_bytes() / bytes_per_ms;
@@ -1083,9 +1105,11 @@ static void preroll_check(int decoded)
     if (s_preroll_done || decoded < NUM_FB || !s_shown) {
         return;
     }
-    int64_t since_ms = (esp_timer_get_time() - s_start_us) / 1000 - s_first_ms;
+    int64_t since_ms = s_rebuffer_us ? (esp_timer_get_time() - s_rebuffer_us) / 1000
+                                     : (esp_timer_get_time() - s_start_us) / 1000 - s_first_ms;
     if (s_pend_ms >= PREBUFFER_MS || since_ms >= PREBUFFER_WAIT_MS) {
         s_preroll_done = true;
+        s_rebuffer_us = 0;
         s_banner_want = false; // "Buffering..." goes
         RAM_AT(5);
     }
@@ -1408,6 +1432,8 @@ bool tv_play(const char *url, const char *title, bool live)
     s_catch_epoch = -1;
     s_preroll_done = false;
     s_pend_ms = 0;
+    s_rebuffer_us = 0;
+    s_rebuffers = 0;
     s_ram_min = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     memset(s_map, 0, sizeof(s_map));
 
@@ -1615,7 +1641,7 @@ void tv_status_json(char *out, size_t len)
              "\"shown\":%d,\"dropped\":%d,\"decode_ms\":%.1f,\"draw_ms\":%.1f,\"frame_convert_ms\":%.1f,\"frame_draw_ms\":%.1f,\"first_picture_ms\":%d,"
              "\"late_avg_ms\":%.1f,\"late_max_ms\":%d,\"restarts\":%u,\"epochs\":%u,\"clock_resets\":%u,\"skipped_to_idr\":%u,"
              "\"audio_gaps\":%u,\"audio_gap_ms\":%u,\"audio_late\":%u,\"late_decoded\":%u,\"starved\":%u,"
-             "\"cc_errors\":%u,\"packets\":%u,\"au_queue\":%u,\"latency_ms\":%d,\"latency_min_ms\":%d,"
+             "\"cc_errors\":%u,\"packets\":%u,\"au_queue\":%u,\"latency_ms\":%d,\"latency_min_ms\":%d,\"rebuffers\":%u,"
              "\"trimming\":%s,\"trimmed_ms\":%u,\"catchups\":%u,\"catchup_skipped_ms\":%u,\"catching_up\":%s,"
              "\"demux\":\"%s\",\"decoder\":\"%s\",\"drawer\":\"%s\",\"ram_now\":%u,\"ram_min\":%u,"
              "\"ended\":\"%s\",\"error\":\"%s\",\"source\":%s}",
@@ -1623,7 +1649,7 @@ void tv_status_json(char *out, size_t len)
              s_fps, s_fps_recent, s_shown, s_dropped, s_decode_ms, s_draw_ms, s_frame_conv_ms, s_frame_draw_ms, s_first_ms, s_shown ? (float)s_late_sum_ms / s_shown : 0.0f,
              s_late_max_ms, (unsigned)s_restarts, (unsigned)s_epochs, (unsigned)s_clock_resets, (unsigned)s_skipped, (unsigned)s_audio_gaps,
              (unsigned)s_audio_gap_ms, (unsigned)s_audio_late, (unsigned)s_late_decoded, (unsigned)s_starved,
-             (unsigned)s_cc_errors, (unsigned)s_packets, (unsigned)s_au_bytes, (int)s_lat_ms, (int)s_lat_min_ms,
+             (unsigned)s_cc_errors, (unsigned)s_packets, (unsigned)s_au_bytes, (int)s_lat_ms, (int)s_lat_min_ms, (unsigned)s_rebuffers,
              s_trim ? "true" : "false", (unsigned)s_trimmed_ms, (unsigned)s_catchups, (unsigned)s_catch_skipped_ms,
              s_banner_want ? "true" : "false", s_dstate, s_vstate, s_drstate,
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)s_ram_min, s_why, err, src);
