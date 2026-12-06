@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.10.2 (2026-12-06)
 
 - When the sound runs dry while playing (a stall upstream, or hours of the speaker's clock
   running a little ahead of the broadcast's), it waits for a few seconds in hand again, with
