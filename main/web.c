@@ -938,8 +938,10 @@ static esp_err_t ota(httpd_req_t *req)
         return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "bad size");
     }
     tv_stop(); // frees Wi-Fi bandwidth and CPU for the upload
+    update_screen_hold(); // nothing draws while the flash is written
     esp_ota_handle_t h;
     if (esp_ota_begin(part, req->content_len, &h) != ESP_OK) {
+        update_screen_release();
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "begin");
     }
     char *buf = malloc(8192);
@@ -957,12 +959,15 @@ static esp_err_t ota(httpd_req_t *req)
     free(buf);
     if (left > 0) {
         esp_ota_abort(h);
+        update_screen_release();
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "upload broke off");
     }
     if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(part) != ESP_OK) {
+        update_screen_release();
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "image rejected");
     }
     update_record(part);
+    update_screen_release();
     httpd_resp_sendstr(req, "ok, rebooting\n");
     xTaskCreate(restart_soon, "restart", 2048, NULL, 5, NULL);
     return ESP_OK;

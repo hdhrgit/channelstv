@@ -26,6 +26,11 @@ bool update_board_ok(void);
 // Notes an image written to part, about to be started, for the next start to say how it went.
 void update_record(const esp_partition_t *part);
 
+// Around flash writes of any length: keeps the screen from being drawn meanwhile (LVGL's lock,
+// so not for long with a finger waiting), see update.c. hold returns true.
+bool update_screen_hold(void);
+void update_screen_release(void);
+
 // Fetches the list. False if busy or not on the network.
 bool update_check(void);
 // Installs that version from the list, NULL for the newest; stops playback. False with *why if

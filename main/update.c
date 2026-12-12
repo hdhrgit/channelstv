@@ -14,6 +14,7 @@
 #include "esp_flash.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "esp_lvgl_port.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "mbedtls/sha256.h"
@@ -236,6 +237,23 @@ static void check_task(void *arg)
     vTaskDelete(NULL);
 }
 
+// Nothing draws on the screen while the flash is written: a panel transfer that ends during a
+// flash write has its interrupt held back until the write is over, and the SPI driver then
+// crashed in it (LoadProhibited in spi_bus_lock_bg_exit, seen with the Update row counting
+// the percent). Holding LVGL's lock keeps new drawing out (playback holds it too, so this
+// also waits for it to stop); the wait lets what was already on its way to the panel finish.
+bool update_screen_hold(void)
+{
+    lvgl_port_lock(0);
+    vTaskDelay(pdMS_TO_TICKS(40));
+    return true;
+}
+
+void update_screen_release(void)
+{
+    lvgl_port_unlock();
+}
+
 static void install_task(void *arg)
 {
     const release_t *r = &s_target;
@@ -245,14 +263,14 @@ static void install_task(void *arg)
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
     esp_ota_handle_t h = 0;
     char *buf = c ? malloc(8192) : NULL;
-    bool begun = false;
+    bool begun = false, held = false;
     if (!c) {
         // the error is set
     } else if (!buf) {
         fail("No memory for the download");
     } else if (esp_http_client_get_content_length(c) != r->size) {
         fail("The image's size differs from the list's");
-    } else if (esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) {
+    } else if ((held = update_screen_hold()) && esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &h) != ESP_OK) {
         fail("The spare slot can't be written");
     } else {
         begun = true;
@@ -276,6 +294,12 @@ static void install_task(void *arg)
             if (percent != s_percent) {
                 s_percent = percent;
                 s_gen++;
+                if (percent % 5 == 0 && percent < 100) {
+                    // the screen gets a moment to show how far it is
+                    update_screen_release();
+                    vTaskDelay(pdMS_TO_TICKS(250));
+                    update_screen_hold();
+                }
             }
         }
         unsigned char sum[32];
@@ -304,12 +328,16 @@ static void install_task(void *arg)
             update_record(part);
             ESP_LOGI(TAG, "%s installed, restarting", r->version);
             set_state(UPDATE_RESTARTING);
+            update_screen_release();
             vTaskDelay(pdMS_TO_TICKS(1500)); // the screen and the page get to say so
             esp_restart();
         }
     }
     if (begun) {
         esp_ota_abort(h);
+    }
+    if (held) {
+        update_screen_release();
     }
     free(buf);
     if (c) {

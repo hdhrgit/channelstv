@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: an update installed from the board's own screen (Settings → Update, tap to install)
+  could crash the board part-way and leave it on the old version, on the AMOLED-1.8 every time
+  it was tried. The screen is no longer drawn while the flash is written, for an image sent to
+  `/api/ota` as well; the Update row shows the percent in steps of five. A board on v0.11.0
+  takes this update from the web page's Update (or `POST /api/update`), which doesn't crash.
+
 ## v0.11.0 (2026-12-12)
 
 - The board updates itself: Settings → Update looks at the latest release and installs it, from
