@@ -27,6 +27,11 @@
 //   POST /api/ota               raw app image: flash it to the spare slot and reboot (403 while
 //                               Settings -> OTA updates is off; only a finger on the board turns
 //                               it on, not /api/touch)
+//   GET  /api/update            the last update's outcome, a check or an install under way and
+//                               the versions the last check found (update.h)
+//   POST /api/update?check=1    fetches the list of versions from the project's latest release
+//   POST /api/update?install=V  installs version V of that list ("latest": its newest), then
+//                               reboots; both POSTs under Settings -> OTA updates, as /api/ota
 //   GET  /wifi                  the Wi-Fi setup page (also "/" while the setup hotspot is open)
 //   GET  /api/wifi              the hotspot, the setup's progress, the network, the previous one
 //   GET  /api/wifi/scan         the networks around

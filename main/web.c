@@ -33,6 +33,7 @@
 #include "stream.h"
 #include "tv.h"
 #include "ui.h"
+#include "update.h"
 
 extern const char index_html[] asm("_binary_index_html_start");
 extern const char setup_html[] asm("_binary_setup_html_start");
@@ -300,6 +301,7 @@ static esp_err_t status(httpd_req_t *req)
     const esp_partition_t *run = esp_ota_get_running_partition();
     cJSON_AddStringToObject(root, "partition", run ? run->label : "");
     cJSON_AddBoolToObject(root, "ota_enabled", app_ota_enabled());
+    cJSON_AddStringToObject(root, "last_update", update_last());
     static const char *const modes[] = {"full", "read-only", "off"};
     cJSON_AddStringToObject(root, "web_control", modes[app_web_mode()]);
     net_t net;
@@ -916,36 +918,19 @@ static esp_err_t wifi_outage(httpd_req_t *req)
 }
 #endif
 
-// Images run the flash at 120 MHz in its high performance mode: they need a bootloader that knows
-// that mode (CONFIG_BOOTLOADER_PROJECT_VER 2 or later) and a flash chip IDF 5.4.2 has one for, or
-// one that runs at 120 MHz without it: the AMOLED-2.06's 32 MB GigaDevice (0xC84019), which passes
-// the start-up timing tuning there.
-static bool ota_board_ok(void)
-{
-    static const uint32_t hpm_ids[] = {0x204017, 0x204018, 0x464016, 0x464017, 0x464018,
-                                       0xC84016, 0xC84017, 0xC84018, 0x5E4016, 0xC84019};
-    esp_bootloader_desc_t boot;
-    uint32_t id = 0;
-    if (esp_ota_get_bootloader_description(NULL, &boot) != ESP_OK ||
-        boot.version < CONFIG_BOOTLOADER_PROJECT_VER || esp_flash_read_id(NULL, &id) != ESP_OK) {
-        return false;
-    }
-    for (int i = 0; i < sizeof(hpm_ids) / sizeof(hpm_ids[0]); i++) {
-        if (id == hpm_ids[i]) {
-            return true;
-        }
-    }
-    return false;
-}
+#define OTA_OFF "OTA updates are off: enable them on the board, Settings -> OTA updates"
 
 // The body is a raw app image (build/channelstv.bin). It goes to the spare slot and the board
 // reboots into it; main.c rolls back if the new image doesn't reach Wi-Fi in time.
 static esp_err_t ota(httpd_req_t *req)
 {
     if (!app_ota_enabled()) {
-        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "OTA updates are off: enable them on the board, Settings -> OTA updates");
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, OTA_OFF);
     }
-    if (!ota_board_ok()) {
+    if (update_busy()) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "busy with an update");
+    }
+    if (!update_board_ok()) {
         return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "This board needs a new bootloader: flash channelstv-<version>-full.bin over USB once");
     }
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
@@ -977,9 +962,39 @@ static esp_err_t ota(httpd_req_t *req)
     if (esp_ota_end(h) != ESP_OK || esp_ota_set_boot_partition(part) != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "image rejected");
     }
+    update_record(part);
     httpd_resp_sendstr(req, "ok, rebooting\n");
     xTaskCreate(restart_soon, "restart", 2048, NULL, 5, NULL);
     return ESP_OK;
+}
+
+// What the board knows of its updates: the last one's outcome, a check or an install under way,
+// the versions the last check found.
+static esp_err_t update_get(httpd_req_t *req)
+{
+    return send_json(req, update_status());
+}
+
+// ?check=1 fetches the list of versions, ?install=VERSION (or install=latest) installs one of
+// them: under the OTA switch, as an image sent to /api/ota is.
+static esp_err_t update_post(httpd_req_t *req)
+{
+    char v[24];
+    const char *why = "check=1 or install=VERSION";
+    if (!app_ota_enabled()) {
+        return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, OTA_OFF);
+    }
+    bool ok = false;
+    if (query_str(req, "install", v, sizeof(v))) {
+        ok = update_install(strcmp(v, "latest") ? v : NULL, &why);
+    } else if (query_int(req, "check", 0)) {
+        ok = update_check();
+        why = "busy, or not on the network";
+    }
+    if (!ok) {
+        return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, why);
+    }
+    return send_json(req, update_status());
 }
 
 // ---------------------------------------------------------------- web control
@@ -1022,9 +1037,9 @@ void web_apply(void)
     // above the H.264 decoder (7): a board that can't keep up with a stream still answers
     cfg.task_priority = 8;
 #if CONFIG_CHANNELSTV_STAGE_TIMING
-    cfg.max_uri_handlers = 30;
+    cfg.max_uri_handlers = 32;
 #else
-    cfg.max_uri_handlers = 28;
+    cfg.max_uri_handlers = 30;
 #endif
     cfg.recv_wait_timeout = 15;
     cfg.max_resp_headers = 10; // id_headers' 5 and a handler's own
@@ -1045,6 +1060,8 @@ void web_apply(void)
         {"/chips", HTTP_GET, {chips_page, ANYONE}},
         {"/api/chips", HTTP_GET, {chips, ANYONE}},
         {"/api/ota", HTTP_POST, {ota, OTA_SWITCH}},
+        {"/api/update", HTTP_GET, {update_get, ANYONE}},
+        {"/api/update", HTTP_POST, {update_post, OTA_SWITCH}},
         {"/wifi", HTTP_GET, {wifi_page, SETUP}},
         {"/api/wifi", HTTP_GET, {wifi_state, SETUP}},
         {"/api/wifi", HTTP_POST, {wifi_set, SETUP}},

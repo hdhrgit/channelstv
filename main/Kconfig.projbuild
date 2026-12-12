@@ -18,6 +18,20 @@ config CHANNELSTV_TZ
         A POSIX TZ string, for example "CET-1CEST,M3.5.0,M10.5.0/3" for central Europe or
         "UTC0".
 
+config CHANNELSTV_UPDATE_REPO
+    string "GitHub repository the board updates itself from"
+    default "hdhrgit/channelstv"
+    help
+        owner/name. The board reads versions.tsv from its latest release and takes images from
+        its release downloads only (update.h).
+
+config CHANNELSTV_UPDATE_TEST_LIST
+    string "Test hook: read the version list from this address instead"
+    default ""
+    help
+        The address of a versions.tsv, http:// or https://; images next to it are taken as well
+        as the repository's. Not for releases.
+
 choice CHANNELSTV_H264_DECODER
     prompt "H.264 decoder"
     default CHANNELSTV_DEC_VIDEOJET

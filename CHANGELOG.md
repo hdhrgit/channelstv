@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- The board updates itself: Settings → Update looks at the latest release and installs it, from
+  the release's own download, checked against its size and SHA-256. The web page's Update does
+  the same and lists the last few versions to go back to, as does `POST /api/update` (both
+  under the OTA updates switch). Each release now carries `versions.tsv`, the list the boards
+  read. Nothing is asked of GitHub until a check is asked for.
+- How the last update went shows after the restart, for an image sent to `/api/ota` as well:
+  "Updated from 0.10.2 to 0.11.0", or "0.11.0 did not start: back on 0.10.2" when the board
+  went back. On Version & board (Last update), the web page and `/api/status` (`last_update`).
+
 ## v0.10.2 (2026-12-06)
 
 - When the sound runs dry while playing (a stall upstream, or hours of the speaker's clock

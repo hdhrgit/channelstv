@@ -1,5 +1,6 @@
 # Builds the firmware on every push and pull request. A v* tag also publishes a GitHub Release
-# with the full image (flash at 0x0), the app image (for /api/ota) and their SHA-256 sums.
+# with the full image (flash at 0x0), the app image (for /api/ota), their SHA-256 sums and
+# versions.tsv, the versions boards offer to install by themselves (main/update.h).
 name: build
 
 on:
@@ -80,6 +81,22 @@ jobs:
         with:
           name: channelstv-${{ github.ref_name }}
 
+      # What boards read from the latest release: this version, then the ones the last list had
+      # (those can update themselves too), six at most. A pre-release makes one as well, but
+      # isn't "latest", so boards don't see it.
+      - name: Version list
+        run: |
+          ver="${GITHUB_REF_NAME#v}"
+          image="channelstv-$GITHUB_REF_NAME-ota.bin"
+          boot=$(sed -n 's/^CONFIG_BOOTLOADER_PROJECT_VER=//p' sdkconfig.defaults)
+          printf '# version\tbootloader\tsize\tsha256\turl\n' > versions.tsv
+          printf '%s\t%s\t%s\t%s\t%s\n' "$ver" "$boot" "$(stat -c %s "$image")" "$(sha256sum "$image" | cut -d' ' -f1)" \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/$image" >> versions.tsv
+          if curl -fsSL -o last.tsv "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/versions.tsv"; then
+            awk -F'\t' -v ver="$ver" '!/^#/ && NF >= 5 && $1 != ver' last.tsv | head -5 >> versions.tsv
+          fi
+          cat versions.tsv
+
       - uses: softprops/action-gh-release@v2
         with:
           body_path: notes.md
@@ -88,3 +105,4 @@ jobs:
             channelstv-*-full.bin
             channelstv-*-ota.bin
             SHA256SUMS
+            versions.tsv

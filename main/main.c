@@ -7,8 +7,9 @@
 // Web: http://<board-ip>/ shows the status and sets the bridge address (see web.h).
 // Wi-Fi: the network the Wi-Fi driver last saved, else the one from menuconfig, else the setup
 // hotspot (setup.h); 'W' ssid TAB password over the USB console sets another one.
-// Update over Wi-Fi: POST build/channelstv.bin to /api/ota; a new image that can't get onto
-// Wi-Fi within 90 s is rolled back.
+// Update over Wi-Fi: Settings -> Update takes the latest release (update.h), or POST
+// build/channelstv.bin to /api/ota; a new image that can't get onto Wi-Fi within 90 s is rolled
+// back.
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -35,6 +36,7 @@
 #include "setup.h"
 #include "tv.h"
 #include "ui.h"
+#include "update.h"
 #include "web.h"
 
 static const char *TAG = "channelstv";
@@ -178,7 +180,7 @@ static void power_task(void *arg)
     int hold = 0;
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(250));
-        if (tv_playing() || player_is_playing()) {
+        if (tv_playing() || player_is_playing() || update_busy()) {
             hold = 8;
         } else if (hold > 0) {
             hold--;
@@ -455,6 +457,7 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_joined = true;
         // reaching the network proves a freshly flashed image is good
         esp_ota_mark_app_valid_cancel_rollback();
+        update_confirmed();
         setup_on_got_ip(s_ip);
     }
 }
@@ -646,6 +649,7 @@ void app_main(void)
         nvs_flash_init();
     }
     volume_load();
+    update_init();
     ui_start();
     rotate_start();
     tv_init();

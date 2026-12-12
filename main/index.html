@@ -39,6 +39,14 @@
 <div class="card"><dl id="status"><dt>Status</dt><dd>loading...</dd></dl></div>
 <div class="hint"><a href="/wifi">Change the Wi-Fi network</a> · <a href="/chips">Board and chips</a></div>
 
+<h2>Update</h2>
+<div class="card">
+  <div id="updline">-</div>
+  <ul id="updlist"></ul>
+  <div class="row"><button class="plain" id="updcheck">Check for updates</button></div>
+  <div class="hint" id="updhint"></div>
+</div>
+
 <div id="locked" class="card hint" hidden>Web control is <b id="lockmode"></b>: only the status shows here. Change it on the board: Settings → Web control.</div>
 <div id="controls">
 <h2>Search</h2>
@@ -312,6 +320,48 @@ async function search() {
 }
 let typing;
 $('q').oninput = () => { clearTimeout(typing); typing = setTimeout(search, 200); };
+
+// Updates: the board fetches the list of versions from the project's latest release when asked,
+// and installs the one picked; both under Settings -> OTA updates.
+let updTimer, updBusy = false, updTries = 0;
+function showUpdate(u) {
+  const busy = ['checking', 'installing', 'restarting'].includes(u.state);
+  const line = u.state === 'checking' ? 'Checking...'
+    : u.state === 'installing' ? `Installing ${esc(u.target)}: ${u.percent}%`
+    : u.state === 'restarting' ? `Installed ${esc(u.target)}, restarting...`
+    : u.state === 'error' ? `<span class="bad">${esc(u.error)}</span>`
+    : u.last ? esc(u.last) : `Running v${esc(u.version)}`;
+  $('updline').innerHTML = line;
+  $('updlist').innerHTML = busy ? '' : u.releases.map(r =>
+    `<li><span>v${esc(r.version)} <span class="hint">${r.newer > 0 ? 'newer' : r.newer < 0 ? 'older' : 'this one'}, ${(r.size / 1048576).toFixed(1)} MB</span></span>` +
+    (u.enabled && u.board_ok ? `<a data-v="${esc(r.version)}">${r.newer ? 'Install' : 'Install again'}</a>` : '') + '</li>').join('');
+  $('updcheck').hidden = busy || !u.enabled;
+  $('updhint').textContent = !u.enabled ? 'OTA updates are off: enable them on the board, Settings → OTA updates. The board\'s own Settings → Update works either way.'
+    : !u.board_ok ? 'This board needs a new bootloader first: flash the full image over USB once.'
+    : u.state === 'checked' && !u.releases.some(r => r.newer > 0) ? 'Nothing newer than this version.' : '';
+  updBusy = busy;
+  updTries = 0;
+  clearTimeout(updTimer);
+  if (busy) updTimer = setTimeout(update, 1000);
+}
+async function update(post) {
+  try {
+    const r = await fetch('/api/update' + (post || ''), {method: post ? 'POST' : 'GET'});
+    if (!r.ok) throw new Error(await r.text());
+    showUpdate(await r.json());
+  } catch (e) {
+    // restarting into the new version: the board is away for a while
+    $('updline').innerHTML = `<span class="hint">${esc(e.message || e)}</span>`;
+    clearTimeout(updTimer);
+    if (updBusy && updTries++ < 40) updTimer = setTimeout(update, 3000);
+  }
+}
+$('updcheck').onclick = () => update('?check=1');
+$('updlist').onclick = ev => {
+  const a = ev.target.closest('a');
+  if (a && confirm(`Install v${a.dataset.v}? Playback stops and the board restarts.`)) update('?install=' + encodeURIComponent(a.dataset.v));
+};
+update();
 
 const snap = () => $('shot').src = '/api/screen?t=' + Date.now();
 $('snap').onclick = snap;

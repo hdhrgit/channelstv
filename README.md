@@ -46,6 +46,7 @@ checksums:
 | `channelstv-<version>-full.bin` | bootloader, partition table and app in one, to flash at `0x0` over USB |
 | `channelstv-<version>-ota.bin` | the app alone, for updating a board that already runs channelstv |
 | `SHA256SUMS` | `sha256sum -c SHA256SUMS` checks both |
+| `versions.tsv` | the versions a board offers to install by itself (see Updating over Wi-Fi) |
 
 **First install, over USB:** plug the board in (it shows up as `/dev/ttyACM0` on Linux,
 `/dev/cu.usbmodem*` on macOS, a COM port on Windows) and flash the full image with
@@ -75,16 +76,27 @@ esptool.py --chip esp32s3 -p /dev/ttyACM0 write_flash 0x0 boot.bin 0xd000 app.bi
 port, enter `0x0` as the flash address, choose `channelstv-<version>-full.bin` and click
 **Program**. Press RESET when it's done.
 
-**Updating over Wi-Fi:** OTA updates are off on a fresh install. Turn them on with a finger on
-the board, Settings → **OTA updates**; the web page and the API can't turn them on, only off
-(`/api/status` says `ota_enabled`). Then send the OTA image:
+**Updating over Wi-Fi:** on the board, Settings → **Update**: a tap looks at the latest release
+here on GitHub, and if it is newer, another tap installs it. The board takes the image from the
+release, checks its size and SHA-256 against the release's `versions.tsv`, writes it to its spare
+app slot and restarts; playback stops for it. Nothing is asked of GitHub until that tap. After
+the restart, Version & board says how it went (**Last update**).
+
+The web page has the same under **Update**, with the last few versions to go back to, and so has
+the API (`POST /api/update?check=1`, then `POST /api/update?install=<version>`). From the network
+these work only while OTA updates are on: they are off on a fresh install. Turn them on with a
+finger on the board, Settings → **OTA updates**; the web page and the API can't turn them on, only
+off (`/api/status` says `ota_enabled`).
+
+An image of your own goes the same way, sent to the board:
 
 ```sh
 curl --data-binary @channelstv-<version>-ota.bin -H 'Content-Type: application/octet-stream' http://<board-ip>/api/ota
 ```
 
-The board writes it to its spare app slot and restarts. If the new image can't get onto Wi-Fi
-within 90 seconds, the board goes back to the previous one.
+The board writes it to its spare app slot and restarts. Either way, if the new image can't get
+onto Wi-Fi within 90 seconds, the board goes back to the previous one, and says so under **Last
+update**.
 
 **After v0.6.0, one USB flash:** the releases after v0.6.0 run the flash and PSRAM at 120 MHz, which
 needs a new bootloader, and an OTA update can't change the bootloader. Flash the full image over USB
@@ -158,7 +170,8 @@ The setup page then offers **Back to <network>** for the one just forgotten.
   Rotation, Backlight
   (20 to 100 %), Dim and Off (on battery, after 30 s or 1, 5 or 10 minutes untouched, and after
   1, 5, 10 or 30 minutes, or never; a touch or key brings it back), Saver and Clock (the
-  screensaver and its brightness, see Clock below), Find the bridge again, and
+  screensaver and its brightness, see Clock below), OTA updates and Update (see
+[Installing](#installing)), Find the bridge again, and
   Version & board (the firmware version; tap it for the board's address, the bridge's address,
   version, how it was found and its whole name, then the board, its display, each chip with its
   ID and whether it answered, the firmware build, the Wi-Fi signal and channel, the battery,
@@ -203,7 +216,7 @@ router's list of devices has it too.
 | **off** | nothing: no web server runs |
 
 Only a finger on the board loosens it; the web page, the API and `/api/touch` can't. OTA updates
-(`POST /api/ota`) keep their own switch, Settings → **OTA updates** (off on a fresh install),
+(`POST /api/ota` and `POST /api/update`) keep their own switch, Settings → **OTA updates** (off on a fresh install),
 which works the same way. While the setup hotspot is open, its page and `/api/wifi*` answer
 whatever Web control says.
 
@@ -221,6 +234,9 @@ the screen. The API (all `GET` unless shown):
 | `/api/status` | the board, Wi-Fi, battery, memory, the backlight's level now, the bridge, playback, Web control and OTA | yes |
 | `/chips`, `/api/chips` | the board and its chips, their IDs, and what the motion sensor, battery and touch read now | yes |
 | `POST /api/ota` | an app image (`channelstv-<version>-ota.bin`) to flash and restart into | its own switch |
+| `/api/update` | how the last update went, a check or an install under way, and the versions the last check found | yes |
+| `POST /api/update?check=1` | reads the versions on offer from the latest release | its own switch |
+| `POST /api/update?install=<version>` | installs one of them (`latest`: the newest) and restarts | its own switch |
 | `/api/settings?name=N&bridge=host[:port]&picture=16x9\|4x3\|full&fps=15\|20\|24&bitrate=auto\|250\|400\|550\|700\|1000\|1500&volume=0..100&brightness=20..100&dim=30s\|1\|5\|10\|never&off=1\|5\|10\|30\|never&saver=clock\|dim\|dark\|none&clockbright=10\|20\|40\|60\|80\|100` | sets any of them; `bridge=` empty goes back to finding it, `name=` empty shows the bridge's name again. `picture=full` and `fps` are the AMOLED-1.8's; the 1.54 neither takes nor reports `fps` | |
 | `/api/settings?size=WxH&tesync=0\|1` | until the next start: another picture size to ask the bridge for (`0x0`: the board's own), and the AMOLED-1.8's frame timing | |
 | `/api/rescan` | looks for the bridge again | |

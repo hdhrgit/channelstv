@@ -31,7 +31,8 @@ void app_fake_wifi_outage(int seconds);
 // The network forgotten last; false if there is none. password may be NULL.
 bool app_previous_wifi(char *ssid, size_t ssid_len, char *password, size_t pass_len);
 
-// Updates over Wi-Fi (POST /api/ota) are taken only while this is on. Saved in NVS. Off on a
+// Updates over Wi-Fi from the network's side (POST /api/ota, POST /api/update) are taken only
+// while this is on; Settings -> Update on the board itself works either way. Saved in NVS. Off on a
 // fresh install; a board updated from a build without the setting keeps taking them. Set on
 // the board only (Settings -> OTA updates): the network can't turn it on.
 bool app_ota_enabled(void);

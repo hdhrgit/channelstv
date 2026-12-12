@@ -37,6 +37,7 @@
 #include "rotate.h"
 #include "setup.h"
 #include "tv.h"
+#include "update.h"
 
 #define C_BG     0x0f1216
 #define C_PANEL  0x1c2229
@@ -302,7 +303,7 @@ static bool settings_under_note(void)
 }
 
 enum { SET_TOUCH, SET_PICTURE, SET_FPS, SET_BITRATE, SET_ROTATION, SET_BRIGHT, SET_DIM, SET_OFF, SET_SAVER, SET_CLOCK_BRIGHT, SET_TEXT,
-       SET_ROWS, SET_OTA, SET_WEB, SET_FIND, SET_VERSION, SET_N };
+       SET_ROWS, SET_OTA, SET_UPDATE, SET_WEB, SET_FIND, SET_VERSION, SET_N };
 
 // The Settings rows this board shows, in order: Frame rate only on the larger panel
 // (the 1.54 always plays 24 fps, 1:1), Text and Rows only on the AMOLEDs' cards
@@ -330,7 +331,7 @@ static int page_first(int page, int total)
 static void settings_rows(void)
 {
     static const char *const titles[SET_N] = {"Touch test", "Picture", "Frame rate", "Bitrate", "Rotation", "Backlight", "Dim", "Off",
-                                              "Saver", "Clock", "Text", "Rows", "OTA updates", "Web control", "Find the bridge again", "Version"};
+                                              "Saver", "Clock", "Text", "Rows", "OTA updates", "Update", "Web control", "Find the bridge again", "Version"};
     static const char *const web[] = {"full", "read-only", "off"};
     static const char *const rotations[] = {"auto", "0\u00b0", "90\u00b0", "180\u00b0", "270\u00b0"};
     static const char *const savers[] = {"clock", "dim", "dark", "none"};
@@ -359,6 +360,23 @@ static void settings_rows(void)
             snprintf(e->title, sizeof(e->title), "Web control: %s", web[app_web_mode()]);
         } else if (k == SET_OTA) {
             snprintf(e->title, sizeof(e->title), "OTA updates: %s", app_ota_enabled() ? "on" : "off");
+        } else if (k == SET_UPDATE) {
+            char newer[24];
+            update_newer(newer, sizeof(newer));
+            switch (update_state()) {
+            case UPDATE_CHECKING: snprintf(e->title, sizeof(e->title), "Update: checking..."); break;
+            case UPDATE_INSTALLING: snprintf(e->title, sizeof(e->title), "Update: installing, %d %%", update_percent()); break;
+            case UPDATE_RESTARTING: snprintf(e->title, sizeof(e->title), "Update: restarting"); break;
+            case UPDATE_ERROR: snprintf(e->title, sizeof(e->title), "Update: failed, tap to retry"); break;
+            case UPDATE_CHECKED:
+                if (newer[0]) {
+                    snprintf(e->title, sizeof(e->title), "Update: tap to install %s", newer);
+                } else {
+                    snprintf(e->title, sizeof(e->title), "Update: none newer than %s", CHANNELSTV_VERSION);
+                }
+                break;
+            default: snprintf(e->title, sizeof(e->title), "Update: tap to check"); break;
+            }
         } else if (k == SET_VERSION) {
             snprintf(e->title, sizeof(e->title), "Version & board: %s", CHANNELSTV_VERSION);
         } else if (k == SET_ROTATION) {
@@ -440,7 +458,7 @@ static void version_rows(void)
         cJSON_ArrayForEach(c, chips) {
             const char *part = cJSON_GetStringValue(cJSON_GetObjectItem(c, "part"));
             const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(c, "id"));
-            if (!part || !strcmp(part, "Wi-Fi") || n >= 34) {
+            if (!part || !strcmp(part, "Wi-Fi") || n >= 32) {
                 continue; // its "ID" is the MAC
             }
             ROW("%s %s\n%s", part, cJSON_IsTrue(cJSON_GetObjectItem(c, "ok")) ? "ok" : "missing", id ? id : "");
@@ -470,6 +488,9 @@ static void version_rows(void)
     int64_t up = esp_timer_get_time() / 1000000;
     ROW("Up\n%dh %02dm", (int)(up / 3600), (int)(up / 60 % 60));
     ROW("Last start\n%s", app_reset_reason());
+    if (update_last()[0]) {
+        ROW("Last update\n%s", update_last());
+    }
 #undef ROW
     s_count = 0;
     for (int k = page_first(s_stack[s_depth - 1].page, n); k < n && s_count < ROWS; k++) {
@@ -1837,6 +1858,24 @@ static void activate_row(int i)
             app_set_ota_enabled(!app_ota_enabled());
             settings_rows();
             break;
+        case SET_UPDATE: { // check, then install what the check found
+            char newer[24];
+            const char *why = "";
+            update_newer(newer, sizeof(newer));
+            if (s_api_touch && !app_ota_enabled()) {
+                toast("OTA updates are off", 3000); // a finger may, /api/touch only under the switch
+            } else if (update_busy()) {
+                break;
+            } else if (update_state() == UPDATE_CHECKED && newer[0]) {
+                if (!update_install(NULL, &why)) {
+                    toast(why, 5000);
+                }
+            } else if (!update_check()) {
+                toast("Not on the network", 3000);
+            }
+            settings_rows();
+            break;
+        }
         case SET_WEB: // read-only, off, full, read-only, ...
             if (s_api_touch) {
                 toast("Only a finger on the board changes this", 3000); // not /api/touch
@@ -2529,6 +2568,20 @@ static void refresh(lv_timer_t *timer)
     if (s_setup_gen != setup_gen()) {
         s_setup_gen = setup_gen();
         s_shown_gen = ~s_result_gen;
+    }
+    // a check or an install moved on: the Update row says where it is, a toast why it failed
+    static unsigned update_seen;
+    static update_state_t update_was;
+    if (update_seen != update_gen()) {
+        update_seen = update_gen();
+        if (update_state() == UPDATE_ERROR && update_was != UPDATE_ERROR) {
+            toast(update_error(), 6000);
+        }
+        update_was = update_state();
+        if (at_settings() && !s_loading_us) {
+            settings_rows();
+            s_result_gen++;
+        }
     }
     if (s_bridge_state != bridge_state()) {
         s_bridge_state = bridge_state();
