@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.1 (2026-12-12)
 
 - Fixed: an update installed from the board's own screen (Settings → Update, tap to install)
   could crash the board part-way and leave it on the old version, on the AMOLED-1.8 every time
