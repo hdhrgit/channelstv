@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.11.0 (2026-12-12)
 
 - The board updates itself: Settings → Update looks at the latest release and installs it, from
   the release's own download, checked against its size and SHA-256. The web page's Update does
